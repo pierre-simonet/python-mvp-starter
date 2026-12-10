@@ -1,0 +1,4 @@
+{
+  "*.py": ["uv run --no-sync ruff check --fix", "uv run --no-sync ruff format"],
+  "*.{ts,mts,cts,tsx,js,mjs,cjs,json,jsonc,css}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"
+}

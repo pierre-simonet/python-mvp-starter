@@ -1,0 +1,26 @@
+{
+  "name": "python-mvp-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Node side of the repo: the web app (apps/web), browser e2e, git hooks. Python commands: `uv run poe`.",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "@playwright/mcp": "^0.0.85",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^24.19.2",
+    "husky": "^9.1.7",
+    "knip": "^6.45.1",
+    "lint-staged": "^17.6.1",
+    "typescript": "^7.0.2"
+  }
+}

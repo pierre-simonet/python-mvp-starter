@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["uv"],
+  "workspaces": {
+    ".": {
+      "entry": ["e2e/**/*.ts"]
+    },
+    "apps/web": {
+      "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx}"],
+      "ignore": ["src/components/ui/**", "src/lib/utils.ts", "src/api/generated/**"]
+    }
+  }
+}

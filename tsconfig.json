@@ -1,0 +1,5 @@
+{
+  // Root files: the Playwright config and the e2e tests.
+  "extends": "./tsconfig.base.json",
+  "include": ["*.ts", "e2e"]
+}

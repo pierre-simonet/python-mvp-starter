@@ -1,0 +1,14 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "db-up",
+      "detail": "Start Docker Desktop if needed, then PostgreSQL, and wait until it is healthy",
+      "type": "shell",
+      "command": "uv run poe db-up",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent", "panel": "shared" }
+    }
+  ]
+}

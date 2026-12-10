@@ -1,0 +1,2 @@
+# Split the staged file list: the Windows command line is limited to 8191 characters.
+pnpm exec lint-staged --max-arg-length 4000

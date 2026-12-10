@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "node",
+      "args": [
+        "node_modules/@playwright/mcp/cli.js",
+        "--isolated",
+        "--allowed-origins",
+        "http://127.0.0.1:5173;http://localhost:5173;http://127.0.0.1:5174"
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+# pnpm settings for the Node side of the repo (the Python side is the uv workspace).
+
+packages:
+  - "apps/web"
+
+# Supply chain: only install versions published at least 24 h ago.
+# A compromised version is often pulled from the registry within hours of its release.
+minimumReleaseAge: 1440
+
+# Only these packages may run their install scripts.
+onlyBuiltDependencies:
+  - "esbuild"
+  - "@tailwindcss/oxide"
+
+# Security: minimatch < 11.0.1 (GHSA-g3hv-75wg-m249) comes with shadcn > ts-morph > @ts-morph/common,
+# a dev-only CLI. ts-morph only calls minimatch(path, pattern), unchanged in 11. Remove this once
+# shadcn ships a ts-morph that depends on minimatch 11.
+overrides:
+  "@ts-morph/common>minimatch": "^11.0.1"
