@@ -1,0 +1,96 @@
+"""The local embeddings service (`uv run poe embeddings-up`: Ollama, bge-m3, 1024 dimensions).
+
+Standard library HTTP: no new dependency. `post_json` is injectable, so tests never hit the
+network. Verified against Ollama's `/api/embed` (one vector per input, in order).
+"""
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Final
+
+from api.application.shared.embedder import (
+    EmbeddingsFailure,
+    EmbeddingsInvalid,
+    EmbeddingsUnavailable,
+    Vector,
+)
+from api.domain.shared.result import Err, Ok, Result
+
+TIMEOUT_SECONDS: Final = 30.0
+HEALTH_TIMEOUT_SECONDS: Final = 2.0
+
+type PostJson = Callable[[str, dict[str, object], float], object]
+
+
+def _post_json(url: str, body: dict[str, object], timeout: float) -> object:
+    request = urllib.request.Request(  # noqa: S310 - the URL comes from config (http or https)
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"content-type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        return json.loads(response.read())
+
+
+def _get_ok(url: str, timeout: float) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310
+            return response.status == 200  # noqa: PLR2004
+    except urllib.error.URLError, TimeoutError:
+        return False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OllamaEmbedder:
+    url: str
+    model: str = "bge-m3"
+    dimensions: int = 1024
+    post_json: PostJson = field(default=_post_json)
+    get_ok: Callable[[str, float], bool] = field(default=_get_ok)
+
+    def embed(self, texts: tuple[str, ...]) -> Result[tuple[Vector, ...], EmbeddingsFailure]:
+        if not texts:
+            return Ok(())
+        try:
+            answer = self.post_json(
+                f"{self.url}/api/embed",
+                {"model": self.model, "input": list(texts)},
+                TIMEOUT_SECONDS,
+            )
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            return Err(EmbeddingsUnavailable(detail=type(error).__name__))
+        except json.JSONDecodeError:
+            return Err(EmbeddingsInvalid(detail="not JSON"))
+        return self._vectors(answer, len(texts))
+
+    def is_up(self) -> bool:
+        return self.get_ok(f"{self.url}/api/version", HEALTH_TIMEOUT_SECONDS)
+
+    def _vectors(
+        self, answer: object, expected: int
+    ) -> Result[tuple[Vector, ...], EmbeddingsFailure]:
+        embeddings = answer.get("embeddings") if isinstance(answer, dict) else None
+        if not isinstance(embeddings, list) or len(embeddings) != expected:
+            return Err(EmbeddingsInvalid(detail=f"expected {expected} vector(s)"))
+        vectors: list[Vector] = []
+        for embedding in embeddings:
+            if not isinstance(embedding, list) or len(embedding) != self.dimensions:
+                return Err(EmbeddingsInvalid(detail=f"expected {self.dimensions} dimensions"))
+            vectors.append(tuple(float(value) for value in embedding))
+        return Ok(tuple(vectors))
+
+
+class UnavailableEmbedder:
+    """Stands in when EMBEDDINGS_URL is not set."""
+
+    def embed(self, texts: tuple[str, ...]) -> Result[tuple[Vector, ...], EmbeddingsFailure]:
+        return Err(
+            EmbeddingsUnavailable(detail=f"EMBEDDINGS_URL is not set ({len(texts)} text(s))")
+        )
+
+    def is_up(self) -> bool:
+        return False

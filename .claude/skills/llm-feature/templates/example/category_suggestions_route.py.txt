@@ -1,0 +1,28 @@
+from fastapi import APIRouter
+
+from api.application.category.suggest_category import SuggestCategory
+from api.domain.shared.result import Err, Ok
+from api.http.llm_problem import LLM_PROBLEM_STATUSES, llm_problem
+from api.http.problem import problem_responses
+from api.http.schemas.category_suggestion import CategorySuggestionDto, SuggestCategoryRequest
+from api.infrastructure.system.logger import Log
+
+
+def category_suggestion_routes(*, suggest_category: SuggestCategory, logger: Log) -> APIRouter:
+    router = APIRouter()
+
+    @router.post(
+        "/api/category-suggestions", responses=problem_responses(400, *LLM_PROBLEM_STATUSES)
+    )
+    def post_category_suggestion(body: SuggestCategoryRequest) -> CategorySuggestionDto:
+        match suggest_category(body.description):
+            case Ok(value=suggestion):
+                return CategorySuggestionDto(name=suggestion.name, kind=suggestion.kind)
+            case Err(error=error):
+                # The detail (status, stop reason) is for the logs; the client gets a fixed title.
+                logger.warning(
+                    "category suggestion failed", reason=type(error).__name__, detail=error.detail
+                )
+                raise llm_problem(error)
+
+    return router

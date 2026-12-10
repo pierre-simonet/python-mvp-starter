@@ -1,0 +1,20 @@
+"""A model failure as a problem: fixed titles, never its detail (that goes to the logs)."""
+
+from typing import assert_never
+
+from api.application.shared.llm import LlmFailure, LlmInvalidOutput, LlmRefused, LlmUnavailable
+from api.http.problem import ProblemError
+
+LLM_PROBLEM_STATUSES = (422, 502, 503)
+
+
+def llm_problem(failure: LlmFailure) -> ProblemError:
+    match failure:
+        case LlmUnavailable():
+            return ProblemError(503, "AI unavailable", "Try again later, or go on without it.")
+        case LlmRefused():
+            return ProblemError(422, "AI declined", "The AI declined to answer this input.")
+        case LlmInvalidOutput():
+            return ProblemError(502, "AI answer unusable", "Try again, or go on without it.")
+        case unreachable:
+            assert_never(unreachable)

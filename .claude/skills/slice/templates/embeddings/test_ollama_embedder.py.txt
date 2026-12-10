@@ -1,0 +1,71 @@
+import urllib.error
+
+from api.application.shared.embedder import EmbeddingsInvalid, EmbeddingsUnavailable
+from api.domain.shared.result import Err, Ok
+from api.infrastructure.embeddings.ollama_embedder import OllamaEmbedder, UnavailableEmbedder
+
+
+class FakeOllama:
+    def __init__(self, answer: object) -> None:
+        self.answer = answer
+        self.calls: list[tuple[str, dict[str, object], float]] = []
+
+    def __call__(self, url: str, body: dict[str, object], timeout: float) -> object:
+        self.calls.append((url, body, timeout))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def embedder(answer: object, dimensions: int = 3) -> tuple[OllamaEmbedder, FakeOllama]:
+    fake = FakeOllama(answer)
+    return OllamaEmbedder(url="http://127.0.0.1:11434", dimensions=dimensions, post_json=fake), fake
+
+
+def test_returns_one_vector_per_text_in_order() -> None:
+    subject, fake = embedder({"embeddings": [[1, 0, 0], [0, 1, 0]]})
+
+    result = subject.embed(("Rent", "Salary"))
+
+    assert result == Ok(((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
+    assert fake.calls[0][0] == "http://127.0.0.1:11434/api/embed"
+    assert fake.calls[0][1] == {"model": "bge-m3", "input": ["Rent", "Salary"]}
+
+
+def test_calls_nothing_for_no_text() -> None:
+    subject, fake = embedder({"embeddings": []})
+
+    assert subject.embed(()) == Ok(())
+    assert fake.calls == []
+
+
+def test_a_service_down_is_unavailable() -> None:
+    subject, _ = embedder(urllib.error.URLError("refused"))
+
+    assert subject.embed(("Rent",)) == Err(EmbeddingsUnavailable(detail="URLError"))
+
+
+def test_refuses_a_wrong_count_or_dimension() -> None:
+    wrong_count, _ = embedder({"embeddings": [[1, 0, 0]]})
+    wrong_size, _ = embedder({"embeddings": [[1, 0]]})
+
+    assert isinstance(wrong_count.embed(("a", "b")), Err)
+    assert wrong_size.embed(("a",)) == Err(EmbeddingsInvalid(detail="expected 3 dimensions"))
+
+
+def test_reports_its_health_from_the_version_endpoint() -> None:
+    seen: list[str] = []
+
+    def get_ok(url: str, _timeout: float) -> bool:
+        seen.append(url)
+        return True
+
+    subject = OllamaEmbedder(url="http://127.0.0.1:11434", get_ok=get_ok)
+
+    assert subject.is_up() is True
+    assert seen == ["http://127.0.0.1:11434/api/version"]
+
+
+def test_without_a_url_it_is_unavailable() -> None:
+    assert UnavailableEmbedder().is_up() is False
+    assert isinstance(UnavailableEmbedder().embed(("a",)), Err)

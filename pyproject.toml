@@ -56,6 +56,7 @@ embeddings-down = { cmd = "docker compose --profile embeddings stop ollama", hel
 dev = { cmd = "python scripts/dev.py", help = "API on 3000 + web on 5173 (Ctrl+C stops both)" }
 dev-stop = { cmd = "python scripts/dev_stop.py", help = "Stop dev or e2e servers left running on 3000, 5173, 3100, 5174" }
 llm-usage = { cmd = "python scripts/llm_usage.py", help = "Claude calls: count, tokens, cache, estimated cost" }
+llm-eval = { cmd = "python scripts/llm_eval.py", help = "Run an eval of apps/api/evals (billed): llm-eval <file> <model>..." }
 dataset-post = { cmd = "python scripts/dataset_post.py", help = "POST a JSON dataset to an import route: dataset-post <file> /api/<modules>/import" }
 contracts-gen = { cmd = "python scripts/contracts_gen.py", help = "OpenAPI from the API, then zod schemas for the web app" }
 lint = { cmd = "ruff check .", help = "Lint (ruff)" }
@@ -126,6 +127,7 @@ builtins-ignorelist = ["id", "type"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "PLR2004", "ANN", "ARG001", "S105", "S106", "S603", "PLC0415", "FBT001", "FBT003"]
 "scripts/**" = ["T201", "S603", "S607", "PLR2004"]
+"**/evals/**" = ["T201"]
 ".claude/hooks/**" = ["S603", "S607", "PLR2004"]
 "**/migrations/versions/**" = ["ERA001"]
 

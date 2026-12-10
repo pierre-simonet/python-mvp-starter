@@ -1,0 +1,228 @@
+"""Claude behind one call: a structured answer validated by a Pydantic model, failures returned
+as values, one `claude call` log line per call (never the prompt nor the answer).
+
+Verified against the `anthropic` Python SDK 2.18 (tests/infrastructure/llm/test_claude.py):
+- the system prompt is one cached block (`cache_control`): keep it constant across calls;
+- the server-side refusal fallback (beta) on the models that have one;
+- `output_config.effort` and a JSON schema output (`anthropic.transform_schema`);
+- after a fallback, only the text the fallback model wrote is read.
+"""
+
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Final, Literal, Protocol
+
+import anthropic
+from anthropic.types.beta import BetaMessage
+from pydantic import BaseModel, ValidationError
+
+from api.application.shared.llm import LlmFailure, LlmInvalidOutput, LlmRefused, LlmUnavailable
+from api.domain.shared.result import Err, Ok, Result
+from api.infrastructure.system.logger import Log
+
+type Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+DEFAULT_MODEL: Final = "claude-opus-5-5"
+FALLBACK_BETA: Final = "server-side-fallback-2026-07-01"
+# Models with a server-side refusal fallback. Haiku has none.
+FALLBACK_MODELS: Final = frozenset(
+    {
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    }
+)
+TIMEOUT_SECONDS: Final = 60.0
+# List prices in USD per million tokens (input, output, cache read), November 2026: check the
+# pricing page before quoting a cost. Cache writes cost 1.25 x the input price.
+PRICES: Final[Mapping[str, tuple[float, float, float]]] = {
+    "claude-fable-5-2": (8.0, 40.0, 0.2),
+    "claude-opus-5-5": (4.0, 20.0, 0.2),
+    "claude-opus-5": (5.0, 25.0, 0.5),
+    "claude-opus-4-8": (5.0, 25.0, 0.5),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.1),
+    "claude-haiku-5-5": (0.1, 0.5, 0.01),
+}
+_UNAVAILABLE_STATUSES: Final = frozenset({401, 403, 429})
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClaudeConfig:
+    api_key: str = field(repr=False)  # never in a log line or a traceback
+    model: str = DEFAULT_MODEL
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StructuredRequest[T: BaseModel]:
+    system: str
+    """Constant across calls (it is cached), and says the user's input is data."""
+    prompt: str
+    """The user's input, wrapped in tags."""
+    schema: type[T]
+    effort: Effort = "low"
+    max_tokens: int = 4096
+    """Thinking counts toward it on Claude Opus 5.5: keep at least 4096."""
+
+
+class Claude(Protocol):
+    """What the capability adapters (`infrastructure/<module>/claude_*.py`) depend on."""
+
+    def structured[T: BaseModel](self, request: StructuredRequest[T]) -> Result[T, LlmFailure]: ...
+
+
+class UnavailableClaude:
+    """Stands in when ANTHROPIC_API_KEY is not set: every call answers `LlmUnavailable`."""
+
+    def structured[T: BaseModel](self, request: StructuredRequest[T]) -> Result[T, LlmFailure]:
+        return Err(
+            LlmUnavailable(detail=f"ANTHROPIC_API_KEY is not set ({request.schema.__name__})")
+        )
+
+
+class AnthropicClaude:
+    def __init__(
+        self, config: ClaudeConfig, *, log: Log, client: anthropic.Anthropic | None = None
+    ) -> None:
+        self._model = config.model
+        self._log = log
+        self._client = client or anthropic.Anthropic(
+            api_key=config.api_key, timeout=TIMEOUT_SECONDS, max_retries=2
+        )
+
+    def structured[T: BaseModel](self, request: StructuredRequest[T]) -> Result[T, LlmFailure]:
+        started = time.perf_counter()
+        fallback = self._model in FALLBACK_MODELS
+        try:
+            response = self._client.beta.messages.create(
+                model=self._model,
+                max_tokens=request.max_tokens,
+                system=[
+                    {"type": "text", "text": request.system, "cache_control": {"type": "ephemeral"}}
+                ],
+                messages=[{"role": "user", "content": request.prompt}],
+                output_config={
+                    "effort": request.effort,
+                    "format": {
+                        "type": "json_schema",
+                        "schema": anthropic.transform_schema(request.schema),
+                    },
+                },
+                betas=[FALLBACK_BETA] if fallback else anthropic.omit,
+                fallbacks="default" if fallback else anthropic.omit,
+            )
+        except anthropic.APIConnectionError as error:
+            return self._failed(started, LlmUnavailable(detail=type(error).__name__), status=None)
+        except anthropic.APIStatusError as error:
+            if error.status_code in _UNAVAILABLE_STATUSES or error.status_code >= 500:  # noqa: PLR2004
+                detail = f"HTTP {error.status_code}"
+                return self._failed(started, LlmUnavailable(detail=detail), error.status_code)
+            # A 400 is a bug in this code (a bad parameter): a 500, after logging it.
+            self._log_call(started, outcome="error", status=error.status_code)
+            raise
+        return self._answer(started, response, request.schema)
+
+    def _answer[T: BaseModel](
+        self, started: float, response: BetaMessage, schema: type[T]
+    ) -> Result[T, LlmFailure]:
+        failure: LlmFailure | None = None
+        match response.stop_reason:
+            case "refusal":
+                failure = LlmRefused(detail=f"refused ({_refusal_category(response)})")
+            case "max_tokens":
+                failure = LlmInvalidOutput(detail="cut at max_tokens")
+            case _:
+                try:
+                    answer = schema.model_validate_json(final_text(response))
+                except ValidationError as error:
+                    failure = LlmInvalidOutput(detail=f"{error.error_count()} validation error(s)")
+                else:
+                    self._log_call(started, outcome="ok", status=200, response=response)
+                    return Ok(answer)
+        self._log_call(started, outcome=_kind(failure), status=200, response=response)
+        return Err(failure)
+
+    def _failed[T](
+        self, started: float, failure: LlmFailure, status: int | None
+    ) -> Result[T, LlmFailure]:
+        self._log_call(started, outcome=_kind(failure), status=status)
+        return Err(failure)
+
+    def _log_call(
+        self,
+        started: float,
+        *,
+        outcome: str,
+        status: int | None,
+        response: BetaMessage | None = None,
+    ) -> None:
+        usage = response.usage if response is not None else None
+        served_by = response.model if response is not None else self._model
+        tokens = {
+            "input_tokens": usage.input_tokens if usage else 0,
+            "output_tokens": usage.output_tokens if usage else 0,
+            "cache_read_tokens": (usage.cache_read_input_tokens or 0) if usage else 0,
+            "cache_write_tokens": (usage.cache_creation_input_tokens or 0) if usage else 0,
+        }
+        self._log.info(
+            "claude call",
+            claude={
+                "model": self._model,
+                "served_by": served_by,
+                "outcome": outcome,
+                "stop_reason": response.stop_reason if response is not None else None,
+                "status": status,
+                "duration_ms": round((time.perf_counter() - started) * 1000),
+                **tokens,
+                "estimated_cost_usd": estimated_cost_usd(served_by, **tokens),
+            },
+        )
+
+
+def final_text(response: BetaMessage) -> str:
+    """The answer's text. After a refusal fallback, only what the fallback model wrote."""
+    blocks = list(response.content)
+    last_fallback = max(
+        (index for index, block in enumerate(blocks) if block.type == "fallback"), default=-1
+    )
+    return "".join(block.text for block in blocks[last_fallback + 1 :] if block.type == "text")
+
+
+def estimated_cost_usd(
+    model: str,
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+) -> float | None:
+    """At list price, on the model that answered; None for a model without a listed price."""
+    prices = PRICES.get(model)
+    if prices is None:
+        return None
+    input_price, output_price, cache_read_price = prices
+    total = (
+        input_tokens * input_price
+        + output_tokens * output_price
+        + cache_read_tokens * cache_read_price
+        + cache_write_tokens * input_price * 1.25
+    )
+    return round(total / 1_000_000, 6)
+
+
+def _refusal_category(response: BetaMessage) -> str:
+    details = response.stop_details
+    category = getattr(details, "category", None) if details is not None else None
+    return str(category) if category else "no category"
+
+
+def _kind(failure: LlmFailure) -> str:
+    match failure:
+        case LlmUnavailable():
+            return "llm_unavailable"
+        case LlmRefused():
+            return "llm_refused"
+        case LlmInvalidOutput():
+            return "llm_invalid_output"

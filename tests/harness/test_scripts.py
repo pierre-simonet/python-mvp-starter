@@ -11,6 +11,7 @@ import dev
 import dev_stop
 import env_init
 import envfile
+import llm_eval
 import llm_usage
 import postgres_port
 import preflight
@@ -474,3 +475,16 @@ class TestDev:
 
         assert "--reload" in command
         assert command[command.index("--port") + 1] == "3005"
+
+
+class TestLlmEval:
+    def test_runs_only_an_eval_of_the_evals_folder(self, tmp_path: Path) -> None:
+        outside = tmp_path / "x_eval.py"
+        outside.write_text("", encoding="utf-8")
+
+        assert llm_eval.eval_file(str(outside)) is None
+        assert llm_eval.eval_file("scripts/check.py") is None
+        assert llm_eval.eval_file("apps/api/evals/missing_eval.py") is None
+
+    def test_explains_its_usage_without_arguments(self) -> None:
+        assert llm_eval.main([]) == 2

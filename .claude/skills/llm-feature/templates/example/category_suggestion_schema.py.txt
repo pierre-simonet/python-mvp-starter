@@ -1,0 +1,18 @@
+from typing import Annotated, Final
+
+from pydantic import Field
+
+from api.domain.category.category import CategoryKind
+from api.http.schemas.wire import StrictRequest, WireModel
+
+# Every character is sent to the model and billed: bound it.
+DESCRIPTION_MAX_LENGTH: Final = 500
+
+
+class SuggestCategoryRequest(StrictRequest):
+    description: Annotated[str, Field(min_length=1, max_length=DESCRIPTION_MAX_LENGTH)]
+
+
+class CategorySuggestionDto(WireModel):
+    name: str
+    kind: CategoryKind

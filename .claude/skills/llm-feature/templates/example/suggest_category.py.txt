@@ -1,0 +1,28 @@
+"""Worked example of /llm-feature: suggest a category from a bank transaction description."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from api.application.shared.llm import LlmFailure
+from api.domain.category.category import CategoryKind
+from api.domain.shared.result import Result
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CategorySuggestion:
+    name: str
+    kind: CategoryKind
+
+
+class CategorySuggester(Protocol):
+    """The port speaks the domain's language; the model is an implementation detail."""
+
+    def suggest(self, description: str) -> Result[CategorySuggestion, LlmFailure]: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SuggestCategory:
+    suggester: CategorySuggester
+
+    def __call__(self, description: str) -> Result[CategorySuggestion, LlmFailure]:
+        return self.suggester.suggest(description.strip())

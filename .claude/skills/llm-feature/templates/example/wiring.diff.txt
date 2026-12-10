@@ -1,0 +1,136 @@
+diff --git a/apps/api/src/api/export_openapi.py b/apps/api/src/api/export_openapi.py
+index 57d7b81..0169b06 100644
+--- a/apps/api/src/api/export_openapi.py
++++ b/apps/api/src/api/export_openapi.py
+@@ -7,8 +7,11 @@ from typing import Any
+ from api.application.category.category_repository import AddCategoryOutcome
+ from api.application.category.create_category import CreateCategory
+ from api.application.category.list_categories import ListCategories
++from api.application.category.suggest_category import SuggestCategory
+ from api.domain.category.category import Category
+ from api.http.app import AppDependencies, build_app
++from api.infrastructure.category.claude_category_suggester import ClaudeCategorySuggester
++from api.infrastructure.llm.claude import UnavailableClaude
+ from api.infrastructure.system.logger import silent_logger
+ from api.infrastructure.system.system import system_clock, uuid_generator
+ 
+@@ -34,6 +37,9 @@ def openapi_document() -> dict[str, Any]:
+                 categories=categories, clock=system_clock, ids=uuid_generator
+             ),
+             list_categories=ListCategories(categories=categories),
++            suggest_category=SuggestCategory(
++                suggester=ClaudeCategorySuggester(UnavailableClaude())
++            ),
+         )
+     )
+     return app.openapi()
+diff --git a/apps/api/src/api/http/app.py b/apps/api/src/api/http/app.py
+index 40c032e..ac759ae 100644
+--- a/apps/api/src/api/http/app.py
++++ b/apps/api/src/api/http/app.py
+@@ -13,9 +13,11 @@ from starlette.exceptions import HTTPException
+ 
+ from api.application.category.create_category import CreateCategory
+ from api.application.category.list_categories import ListCategories
++from api.application.category.suggest_category import SuggestCategory
+ from api.http.middleware import BodyLimits, RequestContextMiddleware
+ from api.http.problem import ProblemError, handle_http, handle_problem, handle_validation
+ from api.http.routes.categories import category_routes
++from api.http.routes.category_suggestions import category_suggestion_routes
+ from api.http.routes.client_errors import (
+     CLIENT_ERROR_BODY_LIMIT,
+     CLIENT_ERRORS_PATH,
+@@ -37,6 +39,7 @@ class AppDependencies:
+     """Dependencies the app runs without (Claude, embeddings…): a failure only degrades."""
+     create_category: CreateCategory
+     list_categories: ListCategories
++    suggest_category: SuggestCategory
+     on_shutdown: Callable[[], None] = field(default=_nothing)
+ 
+ 
+@@ -75,6 +78,9 @@ def build_app(deps: AppDependencies) -> FastAPI:
+             logger=deps.logger,
+         )
+     )
++    app.include_router(
++        category_suggestion_routes(suggest_category=deps.suggest_category, logger=deps.logger)
++    )
+     app.include_router(client_error_routes(logger=deps.logger))
+     return app
+ 
+diff --git a/apps/api/src/api/main.py b/apps/api/src/api/main.py
+index 719b098..798a517 100644
+--- a/apps/api/src/api/main.py
++++ b/apps/api/src/api/main.py
+@@ -11,12 +11,15 @@ from fastapi import FastAPI
+ 
+ from api.application.category.create_category import CreateCategory
+ from api.application.category.list_categories import ListCategories
++from api.application.category.suggest_category import SuggestCategory
+ from api.config import load_config
+ from api.http.app import AppDependencies, build_app
++from api.infrastructure.category.claude_category_suggester import ClaudeCategorySuggester
+ from api.infrastructure.category.sqlalchemy_category_repository import (
+     SqlAlchemyCategoryRepository,
+ )
+ from api.infrastructure.db.database import create_database, is_database_up
++from api.infrastructure.llm.claude import AnthropicClaude, Claude, UnavailableClaude
+ from api.infrastructure.system.logger import create_logger
+ from api.infrastructure.system.system import system_clock, uuid_generator
+ 
+@@ -26,16 +29,22 @@ def create_app() -> FastAPI:
+     logger = create_logger(level=config.log_level)
+     engine = create_database(config.database_url)
+     categories = SqlAlchemyCategoryRepository(engine)
++    claude: Claude = (
++        AnthropicClaude(config.anthropic, log=logger)
++        if config.anthropic is not None
++        else UnavailableClaude()
++    )
+     return build_app(
+         AppDependencies(
+             logger=logger,
+             check_database=lambda: is_database_up(engine),
+             # Claude-backed or embeddings features add their check here (/llm-feature, /slice).
+-            optional_checks={},
++            optional_checks={"claude": lambda: config.anthropic is not None},
+             create_category=CreateCategory(
+                 categories=categories, clock=system_clock, ids=uuid_generator
+             ),
+             list_categories=ListCategories(categories=categories),
++            suggest_category=SuggestCategory(suggester=ClaudeCategorySuggester(claude)),
+             on_shutdown=engine.dispose,
+         )
+     )
+diff --git a/apps/api/tests/support/app_factory.py b/apps/api/tests/support/app_factory.py
+index 8674657..16d34dd 100644
+--- a/apps/api/tests/support/app_factory.py
++++ b/apps/api/tests/support/app_factory.py
+@@ -6,9 +6,11 @@ from fastapi.testclient import TestClient
+ from api.application.category.category_repository import CategoryRepository
+ from api.application.category.create_category import CreateCategory
+ from api.application.category.list_categories import ListCategories
++from api.application.category.suggest_category import CategorySuggester, SuggestCategory
+ from api.http.app import AppDependencies, build_app
+ from api.http.routes.health import HealthCheck
+ from api.infrastructure.system.logger import Log, silent_logger
++from support.fixed_suggester import FixedSuggester
+ from support.fixtures import fixed_clock, sequential_ids
+ from support.in_memory_category_repository import InMemoryCategoryRepository
+ 
+@@ -19,6 +21,7 @@ def build_test_app(
+     database_up: bool = True,
+     optional_checks: Mapping[str, HealthCheck] | None = None,
+     logger: Log | None = None,
++    suggester: CategorySuggester | None = None,
+ ) -> FastAPI:
+     """The full HTTP app wired to fakes. `logger`: a `memory_logger()` to assert on log lines."""
+     repository = categories or InMemoryCategoryRepository()
+@@ -31,6 +34,7 @@ def build_test_app(
+                 categories=repository, clock=fixed_clock, ids=sequential_ids()
+             ),
+             list_categories=ListCategories(categories=repository),
++            suggest_category=SuggestCategory(suggester=suggester or FixedSuggester()),
+         )
+     )
+ 

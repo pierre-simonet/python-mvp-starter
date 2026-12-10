@@ -1,0 +1,74 @@
+diff --git a/apps/api/src/api/config.py b/apps/api/src/api/config.py
+index e7015da..c53000e 100644
+--- a/apps/api/src/api/config.py
++++ b/apps/api/src/api/config.py
+@@ -6,6 +6,7 @@ from typing import Annotated
+ 
+ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+ 
++from api.infrastructure.llm.claude import DEFAULT_MODEL, ClaudeConfig
+ from api.infrastructure.system.logger import LogLevel
+ 
+ 
+@@ -15,6 +16,8 @@ class Config:
+     port: int
+     host: str
+     log_level: LogLevel
++    anthropic: ClaudeConfig | None
++    """None without ANTHROPIC_API_KEY: Claude-backed routes answer 503, the rest works."""
+ 
+ 
+ class ConfigError(Exception):
+@@ -28,6 +31,8 @@ class _Env(BaseModel):
+     PORT: Annotated[int, Field(ge=1, le=65_535)] = 3000
+     HOST: str = "127.0.0.1"
+     LOG_LEVEL: LogLevel = "info"
++    ANTHROPIC_API_KEY: str = ""
++    ANTHROPIC_MODEL: str = DEFAULT_MODEL
+ 
+     @field_validator("DATABASE_URL")
+     @classmethod
+@@ -52,4 +57,9 @@ def load_config(env: Mapping[str, str]) -> Config:
+         port=parsed.PORT,
+         host=parsed.HOST,
+         log_level=parsed.LOG_LEVEL,
++        anthropic=(
++            ClaudeConfig(api_key=parsed.ANTHROPIC_API_KEY, model=parsed.ANTHROPIC_MODEL)
++            if parsed.ANTHROPIC_API_KEY
++            else None
++        ),
+     )
+diff --git a/apps/api/tests/test_config.py b/apps/api/tests/test_config.py
+index 8946f4e..cb9259b 100644
+--- a/apps/api/tests/test_config.py
++++ b/apps/api/tests/test_config.py
+@@ -7,7 +7,7 @@ DATABASE_URL = "postgresql://app:app@127.0.0.1:5432/app"
+ 
+ def test_applies_the_defaults() -> None:
+     assert load_config({"DATABASE_URL": DATABASE_URL}) == Config(
+-        database_url=DATABASE_URL, port=3000, host="127.0.0.1", log_level="info"
++        database_url=DATABASE_URL, port=3000, host="127.0.0.1", log_level="info", anthropic=None
+     )
+ 
+ 
+@@ -27,3 +27,20 @@ def test_names_the_invalid_variables_without_their_values() -> None:
+ def test_requires_the_database_url() -> None:
+     with pytest.raises(ConfigError, match="DATABASE_URL"):
+         load_config({})
++
++
++def test_reads_the_claude_key_and_model_when_set() -> None:
++    config = load_config(
++        {
++            "DATABASE_URL": DATABASE_URL,
++            "ANTHROPIC_API_KEY": "sk-test",
++            "ANTHROPIC_MODEL": "claude-haiku-5-5",
++        }
++    )
++
++    assert config.anthropic is not None
++    assert (config.anthropic.api_key, config.anthropic.model) == ("sk-test", "claude-haiku-5-5")
++
++
++def test_has_no_claude_config_without_a_key() -> None:
++    assert load_config({"DATABASE_URL": DATABASE_URL, "ANTHROPIC_API_KEY": ""}).anthropic is None

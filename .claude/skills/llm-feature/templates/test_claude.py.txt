@@ -1,0 +1,259 @@
+"""The Claude adapter against the real SDK, with a fake HTTP transport: no network, no key."""
+
+import json
+from typing import Any, Literal
+
+import anthropic
+import httpx2
+import pytest
+from pydantic import BaseModel, ConfigDict
+from support.memory_logger import memory_logger
+
+from api.application.shared.llm import LlmInvalidOutput, LlmRefused, LlmUnavailable
+from api.domain.shared.result import Err, Ok
+from api.infrastructure.llm.claude import (
+    AnthropicClaude,
+    ClaudeConfig,
+    StructuredRequest,
+    UnavailableClaude,
+    estimated_cost_usd,
+)
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["income", "expense"]
+
+
+REQUEST = StructuredRequest(
+    system="SYSTEM", prompt="<description>Rent</description>", schema=Answer
+)
+
+
+def message(
+    content: list[dict[str, Any]],
+    *,
+    stop_reason: str = "end_turn",
+    model: str = "claude-opus-5-5",
+    stop_details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": content,
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "stop_details": stop_details,
+        "usage": {
+            "input_tokens": 1000,
+            "output_tokens": 200,
+            "cache_read_input_tokens": 3000,
+            "cache_creation_input_tokens": 0,
+        },
+    }
+
+
+def text(value: str) -> dict[str, Any]:
+    return {"type": "text", "text": value}
+
+
+class Recorder:
+    def __init__(self, status: int, body: dict[str, Any]) -> None:
+        self.status = status
+        self.body = body
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return httpx2.Response(self.status, json=self.body)
+
+    def sent(self) -> dict[str, Any]:
+        return json.loads(self.requests[0].content)
+
+
+def claude_answering(
+    status: int, body: dict[str, Any], *, model: str = "claude-opus-5-5"
+) -> tuple[AnthropicClaude, Recorder, list[dict[str, Any]]]:
+    recorder = Recorder(status, body)
+    client = anthropic.Anthropic(
+        api_key="test-key",
+        max_retries=0,
+        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(recorder)),
+    )
+    logger, lines = memory_logger()
+    config = ClaudeConfig(api_key="test-key", model=model)
+    return AnthropicClaude(config, log=logger, client=client), recorder, lines
+
+
+def test_returns_the_answer_validated_by_the_schema() -> None:
+    claude, _, _ = claude_answering(200, message([text('{"kind": "expense"}')]))
+
+    assert claude.structured(REQUEST) == Ok(Answer(kind="expense"))
+
+
+def test_sends_a_cached_system_block_the_effort_and_the_output_schema() -> None:
+    claude, recorder, _ = claude_answering(200, message([text('{"kind": "expense"}')]))
+
+    claude.structured(REQUEST)
+
+    body = recorder.sent()
+    assert body["model"] == "claude-opus-5-5"
+    assert body["max_tokens"] == 4096
+    assert body["system"] == [
+        {"type": "text", "text": "SYSTEM", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert body["messages"] == [{"role": "user", "content": "<description>Rent</description>"}]
+    assert body["output_config"]["effort"] == "low"
+    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert body["output_config"]["format"]["schema"]["additionalProperties"] is False
+    assert "cache_control" not in {key for key in body if key != "system"}
+
+
+def test_asks_for_the_server_side_fallback_on_models_that_have_one() -> None:
+    claude, recorder, _ = claude_answering(200, message([text('{"kind": "expense"}')]))
+
+    claude.structured(REQUEST)
+
+    assert recorder.sent()["fallbacks"] == "default"
+    assert "server-side-fallback-2026-07-01" in recorder.requests[0].headers["anthropic-beta"]
+
+
+def test_sends_no_fallback_to_haiku() -> None:
+    body = message([text('{"kind": "income"}')], model="claude-haiku-5-5")
+    claude, recorder, _ = claude_answering(200, body, model="claude-haiku-5-5")
+
+    claude.structured(REQUEST)
+
+    assert "fallbacks" not in recorder.sent()
+    assert "anthropic-beta" not in recorder.requests[0].headers
+
+
+def test_reads_only_what_the_fallback_model_wrote() -> None:
+    content = [
+        text('{"kind": "inc'),
+        {
+            "type": "fallback",
+            "from": {"model": "claude-opus-5-5"},
+            "to": {"model": "claude-opus-4-8"},
+        },
+        text('{"kind": "income"}'),
+    ]
+    claude, _, lines = claude_answering(200, message(content, model="claude-opus-4-8"))
+
+    result = claude.structured(REQUEST)
+
+    assert result == Ok(Answer(kind="income"))
+    assert lines[0]["claude"]["served_by"] == "claude-opus-4-8"
+
+
+@pytest.mark.parametrize(
+    "answer", ["not json", '{"kind": "transfer"}', '{"kind": "income", "x": 1}']
+)
+def test_an_answer_outside_the_schema_is_invalid_output(answer: str) -> None:
+    claude, _, _ = claude_answering(200, message([text(answer)]))
+
+    result = claude.structured(REQUEST)
+
+    assert isinstance(result, Err)
+    assert isinstance(result.error, LlmInvalidOutput)
+
+
+def test_a_refusal_is_refused() -> None:
+    body = message(
+        [text("")], stop_reason="refusal", stop_details={"type": "refusal", "category": "cyber"}
+    )
+    claude, _, _ = claude_answering(200, body)
+
+    assert claude.structured(REQUEST) == Err(LlmRefused(detail="refused (cyber)"))
+
+
+def test_an_answer_cut_at_max_tokens_is_invalid_output() -> None:
+    claude, _, _ = claude_answering(200, message([text('{"ki')], stop_reason="max_tokens"))
+
+    assert claude.structured(REQUEST) == Err(LlmInvalidOutput(detail="cut at max_tokens"))
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 529])
+def test_an_unavailable_api_is_a_value_not_an_exception(status: int) -> None:
+    error = {"type": "error", "error": {"type": "api_error", "message": "x"}}
+    claude, _, lines = claude_answering(status, error)
+
+    assert claude.structured(REQUEST) == Err(LlmUnavailable(detail=f"HTTP {status}"))
+    assert lines[0]["claude"]["outcome"] == "llm_unavailable"
+
+
+def test_a_bad_request_is_a_bug_raised_after_logging() -> None:
+    error = {"type": "error", "error": {"type": "invalid_request_error", "message": "bad"}}
+    claude, _, lines = claude_answering(400, error)
+
+    with pytest.raises(anthropic.BadRequestError):
+        claude.structured(REQUEST)
+
+    assert lines[0]["claude"]["outcome"] == "error"
+
+
+def test_a_network_failure_is_unavailable() -> None:
+    def refuse(_request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused")
+
+    client = anthropic.Anthropic(
+        api_key="k",
+        max_retries=0,
+        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(refuse)),
+    )
+    logger, _ = memory_logger()
+    claude = AnthropicClaude(ClaudeConfig(api_key="k"), log=logger, client=client)
+
+    result = claude.structured(REQUEST)
+
+    assert isinstance(result, Err)
+    assert isinstance(result.error, LlmUnavailable)
+
+
+def test_logs_one_line_with_tokens_and_cost_never_the_prompt_nor_the_answer() -> None:
+    claude, _, lines = claude_answering(200, message([text('{"kind": "expense"}')]))
+
+    claude.structured(REQUEST)
+
+    assert [line["event"] for line in lines] == ["claude call"]
+    call = lines[0]["claude"]
+    assert (call["outcome"], call["input_tokens"], call["cache_read_tokens"]) == ("ok", 1000, 3000)
+    assert call["estimated_cost_usd"] == pytest.approx(0.0086)
+    assert "Rent" not in json.dumps(lines)
+    assert "expense" not in json.dumps(lines)
+    assert "test-key" not in json.dumps(lines)
+
+
+def test_estimates_the_cost_on_the_model_that_answered() -> None:
+    cost = estimated_cost_usd(
+        "claude-sonnet-5-5",
+        input_tokens=1_000_000,
+        output_tokens=100_000,
+        cache_read_tokens=1_000_000,
+        cache_write_tokens=1_000_000,
+    )
+
+    assert cost == pytest.approx(2.0 + 1.0 + 0.1 + 2.5)
+    assert (
+        estimated_cost_usd(
+            "claude-unknown",
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+        )
+        is None
+    )
+
+
+def test_without_a_key_every_call_is_unavailable() -> None:
+    result = UnavailableClaude().structured(REQUEST)
+
+    assert isinstance(result, Err)
+    assert isinstance(result.error, LlmUnavailable)
+
+
+def test_the_key_never_shows_in_the_config_repr() -> None:
+    assert "test-key" not in repr(ClaudeConfig(api_key="test-key"))

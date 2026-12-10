@@ -1,0 +1,31 @@
+"""What a model-backed port returns when the model can't give a usable answer.
+
+`detail` is for the logs (status, stop reason, validation error), never for a client: the route
+maps each kind to a problem with a fixed title (`http/llm_problem.py`).
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LlmUnavailable:
+    """No key, network down, rate limited, overloaded: the feature is off for now."""
+
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LlmRefused:
+    """The model declined (safety classifiers), the fallback model included."""
+
+    detail: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LlmInvalidOutput:
+    """An answer that is cut, not JSON, or outside the output schema."""
+
+    detail: str
+
+
+type LlmFailure = LlmUnavailable | LlmRefused | LlmInvalidOutput

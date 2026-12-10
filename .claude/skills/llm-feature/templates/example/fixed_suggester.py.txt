@@ -1,0 +1,22 @@
+from api.application.category.suggest_category import CategorySuggestion
+from api.application.shared.llm import LlmFailure
+from api.domain.shared.result import Err, Ok, Result
+
+
+class FixedSuggester:
+    """Fake of the CategorySuggester port: one fixed answer or failure, and the inputs it got."""
+
+    def __init__(
+        self,
+        result: Result[CategorySuggestion, LlmFailure] | None = None,
+    ) -> None:
+        self.result = result or Ok(CategorySuggestion(name="Rent", kind="expense"))
+        self.descriptions: list[str] = []
+
+    def suggest(self, description: str) -> Result[CategorySuggestion, LlmFailure]:
+        self.descriptions.append(description)
+        return self.result
+
+
+def failing(failure: LlmFailure) -> FixedSuggester:
+    return FixedSuggester(Err(failure))
