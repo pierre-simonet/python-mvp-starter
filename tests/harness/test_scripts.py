@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import check
@@ -13,6 +14,7 @@ import env_init
 import envfile
 import llm_eval
 import llm_usage
+import pnpm
 import postgres_port
 import preflight
 import pytest
@@ -475,6 +477,24 @@ class TestDev:
 
         assert "--reload" in command
         assert command[command.index("--port") + 1] == "3005"
+
+
+class TestPnpm:
+    def test_runs_pnpm_found_on_the_path_and_returns_its_exit_code(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The .cmd shim poe can't start is replaced by any executable the PATH lookup returns.
+        monkeypatch.setattr(pnpm.shutil, "which", lambda _name: sys.executable)
+
+        assert pnpm.main(["-c", "import sys; sys.exit(3)"]) == 3
+
+    def test_says_how_to_install_pnpm_when_it_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(pnpm.shutil, "which", lambda _name: None)
+
+        assert pnpm.main(["--version"]) == 127
+        assert "corepack enable pnpm" in capsys.readouterr().err
 
 
 class TestLlmEval:

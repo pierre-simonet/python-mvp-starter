@@ -67,8 +67,8 @@ deadcode = { cmd = "python scripts/deadcode.py", help = "Unused code (vulture) a
 test = { cmd = "pytest", help = "Python tests, unit + integration (PostgreSQL)" }
 test-unit = { cmd = "pytest -m 'not integration'", help = "Python tests without a database" }
 test-cov = { cmd = "python scripts/check.py --only pytest", help = "Python tests with the per-file coverage gate" }
-web-test = { cmd = "pnpm --filter web exec vitest run", help = "Web tests (Vitest)" }
-e2e = { cmd = "pnpm exec playwright test", help = "Browser e2e (Playwright, ports 3100/5174, app_e2e database)" }
+web-test = { cmd = "python scripts/pnpm.py --filter web exec vitest run", help = "Web tests (Vitest)" }
+e2e = { cmd = "python scripts/pnpm.py exec playwright test", help = "Browser e2e (Playwright, ports 3100/5174, app_e2e database)" }
 check = { cmd = "python scripts/check.py", help = "Everything, in parallel: lint, types, architecture, dead code, tests + coverage, contracts, web" }
 
 # ---------------------------------------------------------------------------------------------
