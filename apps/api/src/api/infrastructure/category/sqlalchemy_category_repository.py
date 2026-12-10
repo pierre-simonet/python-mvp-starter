@@ -15,7 +15,8 @@ class SqlAlchemyCategoryRepository:
     def add(self, category: Category) -> AddCategoryOutcome:
         # ON CONFLICT on the lower(name) unique index only: the database decides, with no race
         # between a prior check and the insert. Any other conflict (a duplicate id) is a bug
-        # and raises.
+        # and raises. RETURNING tells the two cases apart: SQLAlchemy 2.1 leaves `rowcount` at -1
+        # for an INSERT.
         statement = (
             insert(category_table)
             .values(
@@ -25,10 +26,11 @@ class SqlAlchemyCategoryRepository:
                 created_at=category.created_at,
             )
             .on_conflict_do_nothing(index_elements=[func.lower(category_table.c.name)])
+            .returning(category_table.c.id)
         )
         with self.engine.begin() as connection:
-            inserted = connection.execute(statement).rowcount
-        return "added" if inserted == 1 else "name_taken"
+            inserted = connection.execute(statement).first()
+        return "name_taken" if inserted is None else "added"
 
     def list_recent(self, *, limit: int) -> tuple[Category, ...]:
         statement = (

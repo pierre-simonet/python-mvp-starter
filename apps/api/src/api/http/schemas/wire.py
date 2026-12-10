@@ -5,8 +5,20 @@ The domain has its own model; these classes are only the shape on the wire (came
 the web app validates every response with.
 """
 
-from pydantic import BaseModel, ConfigDict
+from datetime import UTC, datetime
+from typing import Annotated
+
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
+
+
+def _to_utc(value: datetime) -> datetime:
+    return value.astimezone(UTC)
+
+
+# Every instant on the wire, in UTC (`…Z`): PostgreSQL returns timestamptz in the session time
+# zone, and the web app's zod (`z.iso.datetime()`) refuses an offset.
+UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 
 
 class WireModel(BaseModel):

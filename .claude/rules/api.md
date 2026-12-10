@@ -16,6 +16,7 @@ paths:
 
 - One router factory per module (`category_routes(*, create_category, list_categories, logger)`), included by `build_app`. Its dependencies are use cases, never a repository or the database.
 - Request bodies are `StrictRequest` (unknown field → 400); responses are `WireModel` (camelCase on the wire) and declared as the return type, so nothing else leaks out.
+- An instant on the wire is `UtcDatetime` (`http/schemas/wire.py`), never `datetime` or `AwareDatetime`: PostgreSQL returns timestamptz in the session time zone, and the web's zod refuses an offset.
 - A `Result` error becomes a problem through an exhaustive `match` + `assert_never`, raised as `ProblemError(status, title, detail)`. 400 = invalid shape (automatic), 404 = missing, 409 = conflict, 422 = business rule. Declare them: `responses=problem_responses(400, 409, 422)`.
 - The wire schema checks the shape; the domain owns the rule. Reuse the domain's constants (`max_length=CATEGORY_NAME_MAX_LENGTH`), never copy them.
 - Every exposed list has a limit, and its schema a `max_length`.
@@ -32,7 +33,7 @@ paths:
 
 - SQLAlchemy Core on the tables of `infrastructure/db/tables.py`; `text()` only for what Core cannot express, always with bound parameters, never an f-string with input.
 - Row → domain conversion in the adapter, with a guard on constrained text (`is_category_kind`). Shared conversions in `infrastructure/db/columns.py`, never copied.
-- Uniqueness: a database constraint + `on_conflict_do_nothing(index_elements=[...])` with the exact conflict target, then `rowcount`. Never a check before the insert.
+- Uniqueness: a database constraint + `on_conflict_do_nothing(index_elements=[...])` with the exact conflict target, plus `.returning(table.c.id)`: no row back means the conflict happened (`rowcount` stays -1 on an INSERT under SQLAlchemy 2.1). Never a check before the insert.
 - `timestamptz` and `uuid` everywhere; amounts as `bigint` minor units + `char(3)` currency.
 
 ## Tests

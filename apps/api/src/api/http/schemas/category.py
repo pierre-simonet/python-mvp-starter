@@ -3,11 +3,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field
 
 from api.application.category.list_categories import DEFAULT_CATEGORY_LIMIT
 from api.domain.category.category import CATEGORY_NAME_MAX_LENGTH, CategoryKind
-from api.http.schemas.wire import StrictRequest, WireModel
+from api.http.schemas.wire import StrictRequest, UtcDatetime, WireModel
 
 
 class CreateCategoryRequest(StrictRequest):
@@ -25,7 +25,7 @@ class CategoryDto(WireModel):
     id: UUID
     name: str
     kind: CategoryKind
-    created_at: AwareDatetime
+    created_at: UtcDatetime
 
 
 class CategoryListDto(WireModel):
