@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -388,6 +389,18 @@ def test_deadcode_keeps_unused_code_and_drops_field_noise() -> None:
 )
 def test_db_translates_actions_to_alembic(argv: list[str], expected: list[str] | None) -> None:
     assert db.alembic_arguments(argv) == expected
+
+
+class TestDbSteps:
+    def test_prints_each_migration_step_and_nothing_else(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        steps = db.Steps()
+
+        for message in ("Will assume transactional DDL.", "Running upgrade 0001 -> 0002, x"):
+            steps.handle(logging.makeLogRecord({"msg": message}))
+
+        assert (steps.count, capsys.readouterr().out) == (1, "Running upgrade 0001 -> 0002, x\n")
 
 
 class TestLlmUsage:

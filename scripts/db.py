@@ -6,6 +6,7 @@ uv run poe db-rollback                # roll back the last one
 uv run poe db-check                   # fail if tables.py and the migrations disagree
 """
 
+import logging
 import os
 import re
 import sys
@@ -38,6 +39,20 @@ def alembic_arguments(argv: list[str]) -> list[str] | None:
     return None
 
 
+class Steps(logging.Handler):
+    """Prints Alembic's "Running upgrade/downgrade …" lines: with no alembic.ini, nobody would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if message.startswith("Running "):
+            self.count += 1
+            print(message)
+
+
 def main(argv: list[str]) -> int:
     arguments = alembic_arguments(argv)
     if arguments is None:
@@ -46,7 +61,13 @@ def main(argv: list[str]) -> int:
     os.environ.update(environment())
     from alembic.config import main as alembic  # noqa: PLC0415
 
+    steps = Steps()
+    migration_log = logging.getLogger("alembic.runtime.migration")
+    migration_log.addHandler(steps)
+    migration_log.setLevel(logging.INFO)
     alembic(argv=["--config", str(ROOT / "pyproject.toml"), *arguments])
+    if argv[0] == "migrate" and steps.count == 0:
+        print("Nothing to apply: the database is up to date.")
     return 0
 
 
