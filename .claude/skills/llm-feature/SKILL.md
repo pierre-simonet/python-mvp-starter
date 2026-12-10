@@ -25,6 +25,7 @@ Add this capability to the API behind a port, then to the UI. Follow `CLAUDE.md`
    | Template | Destination |
    | --- | --- |
    | `templates/llm.py.txt` | `apps/api/src/api/application/shared/llm.py` |
+   | `templates/claude_config.py.txt` | `apps/api/src/api/infrastructure/llm/claude_config.py` (no SDK import: `config.py` imports it, and import-linter keeps `anthropic` out of `config`, indirect imports included) |
    | `templates/claude.py.txt` | `apps/api/src/api/infrastructure/llm/claude.py` |
    | `templates/test_claude.py.txt` | `apps/api/tests/infrastructure/llm/test_claude.py` |
    | `templates/llm_problem.py.txt` | `apps/api/src/api/http/llm_problem.py` |

@@ -6,7 +6,7 @@ index e7015da..c53000e 100644
  
  from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
  
-+from api.infrastructure.llm.claude import DEFAULT_MODEL, ClaudeConfig
++from api.infrastructure.llm.claude_config import DEFAULT_MODEL, ClaudeConfig
  from api.infrastructure.system.logger import LogLevel
  
  

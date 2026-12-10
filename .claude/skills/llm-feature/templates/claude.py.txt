@@ -10,7 +10,7 @@ Verified against the `anthropic` Python SDK 2.18 (tests/infrastructure/llm/test_
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Final, Literal, Protocol
 
 import anthropic
@@ -19,11 +19,11 @@ from pydantic import BaseModel, ValidationError
 
 from api.application.shared.llm import LlmFailure, LlmInvalidOutput, LlmRefused, LlmUnavailable
 from api.domain.shared.result import Err, Ok, Result
+from api.infrastructure.llm.claude_config import ClaudeConfig
 from api.infrastructure.system.logger import Log
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-DEFAULT_MODEL: Final = "claude-opus-5-5"
 FALLBACK_BETA: Final = "server-side-fallback-2026-07-01"
 # Models with a server-side refusal fallback. Haiku has none.
 FALLBACK_MODELS: Final = frozenset(
@@ -47,12 +47,6 @@ PRICES: Final[Mapping[str, tuple[float, float, float]]] = {
     "claude-haiku-5-5": (0.1, 0.5, 0.01),
 }
 _UNAVAILABLE_STATUSES: Final = frozenset({401, 403, 429})
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ClaudeConfig:
-    api_key: str = field(repr=False)  # never in a log line or a traceback
-    model: str = DEFAULT_MODEL
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -1,0 +1,13 @@
+"""What `config.py` needs to know about Claude, without importing the SDK: the import-linter
+contract keeps `anthropic` out of everything but the adapters, indirect imports included."""
+
+from dataclasses import dataclass, field
+from typing import Final
+
+DEFAULT_MODEL: Final = "claude-opus-5-5"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClaudeConfig:
+    api_key: str = field(repr=False)  # never in a log line or a traceback
+    model: str = DEFAULT_MODEL

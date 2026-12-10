@@ -13,11 +13,11 @@ from api.application.shared.llm import LlmInvalidOutput, LlmRefused, LlmUnavaila
 from api.domain.shared.result import Err, Ok
 from api.infrastructure.llm.claude import (
     AnthropicClaude,
-    ClaudeConfig,
     StructuredRequest,
     UnavailableClaude,
     estimated_cost_usd,
 )
+from api.infrastructure.llm.claude_config import ClaudeConfig
 
 
 class Answer(BaseModel):

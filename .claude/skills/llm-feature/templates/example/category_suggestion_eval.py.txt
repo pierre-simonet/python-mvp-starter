@@ -20,7 +20,8 @@ from api.application.shared.map_settled import Fulfilled, map_settled
 from api.domain.category.category import CategoryKind
 from api.domain.shared.result import Ok, Result
 from api.infrastructure.category.claude_category_suggester import ClaudeCategorySuggester
-from api.infrastructure.llm.claude import AnthropicClaude, ClaudeConfig
+from api.infrastructure.llm.claude import AnthropicClaude
+from api.infrastructure.llm.claude_config import ClaudeConfig
 from api.infrastructure.system.logger import create_logger
 
 
