@@ -6,7 +6,7 @@ argument-hint: <feature, e.g. "transactions: record and list cash transactions">
 
 # Slice: $ARGUMENTS
 
-Build this feature from the database to the screen by copying the reference slice layer by layer: the module `CLAUDE.md` names (`category` in the starter; once removed, the first module built from it). Follow `CLAUDE.md` and `.claude/rules/`. Aim for about 20 minutes per slice.
+Build this feature from the database to the screen by copying the reference slice layer by layer: the module `CLAUDE.md` names (`category` in the starter; once removed, the first module built from it). Follow `CLAUDE.md` and `.claude/rules/`. Aim for about 20 to 30 minutes per slice, one entity with all of its operations.
 
 ## 0. Frame (2 minutes, in the chat)
 
@@ -16,7 +16,7 @@ This step replaces any separate brainstorming, design document or plan: do not w
 
 - Restate the feature in one sentence.
 - Fields with their types: money → `Money` (integer minor units + currency), timestamps → aware `datetime` / `timestamptz`, calendar days → `date`, closed sets → `Literal[...]` + text `CHECK`, links → foreign key.
-- MVP operations only (create + list by default), the business rules, and the error of each rule (409 conflict, 422 rule, 404 missing).
+- The operations: every one the subject gives this entity (create, list, edit, delete, move…), all in this slice; create + list when nothing more is asked. Then the business rules, and the error of each rule (409 conflict, 422 rule, 404 missing).
 - Names: module package in the singular (`transaction`), table in the singular snake_case (`transaction`), URL and route module in the plural (`/api/transactions`, `routes/transactions.py`).
 - Ask only the questions that block the model; otherwise state your assumptions and go.
 
@@ -24,7 +24,7 @@ This step replaces any separate brainstorming, design document or plan: do not w
 
 Before the first layer, note the base commit in the chat: `git rev-parse --short HEAD` ("Base: `a1b2c3d`"). § 6 proposes the review from it.
 
-Inside each layer: test first (red, green, refactor) with **only that test file** (`uv run pytest <file> -q`), then commit. The Stop hook runs the full checks for what changed when you hand back. `<module>` is the singular, `<modules>` the plural. Paths below are under `apps/api/src/api/` and `apps/api/tests/` unless they start with `apps/web` or `e2e`.
+Inside each layer: test first (red, green, refactor) with **only that test file**. The green run and the commit are **one command**, so a commit costs no extra round trip and a red test is never committed: `uv run pytest <file> -q && git add <files> && git commit -q -m "<message>"` (web: `pnpm --filter web exec vitest run <file> && git add … && git commit -q -m "…"`). A slice with several operations covers them all in each layer: one commit per layer, not per operation. The Stop hook runs the full checks for what changed when you hand back. `<module>` is the singular, `<modules>` the plural. Paths below are under `apps/api/src/api/` and `apps/api/tests/` unless they start with `apps/web` or `e2e`.
 
 | # | Copy from (`category`) | Create | Test | Commit |
 | --- | --- | --- | --- | --- |

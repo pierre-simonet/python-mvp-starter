@@ -8,7 +8,7 @@ argument-hint: <subject text, or the path of a file that contains it>
 
 Frame this subject so the build can start quickly. Follow `CLAUDE.md`. Write no application code in this skill.
 
-Default time budget for a short timed session (a 1h30 live exercise, for example): kickoff 5 or 10 min, slices about 20 min each, demo check 10 min, setup walkthrough 5 min. That leaves room for **3 slices**; anything more is a stretch goal.
+Default time budget for a short timed session (a 1h30 live exercise, for example): kickoff 5 or 10 min, **one slice per entity** (about 20 to 30 min with all of its operations), a Claude-backed capability 20 to 30 min, demo check 10 min. Plan few, whole slices: each extra slice pays its fixed cost again (framing, a pass through every layer with its commits, the final checks, e2e, the browser check and the summary: about 4 minutes). Whatever the demo scenario doesn't need is a stretch goal.
 
 ## Which path?
 
@@ -24,7 +24,7 @@ The spec is the source of truth: don't restate it at length, don't re-cut a scop
 1. **Environment**: as in section 0.
 2. **Gaps only**: compare the spec with what the build needs (field types, money and dates, uniqueness, what happens on each error, what the UI shows) and list what is missing or contradictory. Ask at most 3 questions, each with a default answer, in one batch (AskUserQuestion when available). No gap: no question.
 3. **Demo scenario**: take it from the spec's user stories or acceptance criteria, 3 to 5 steps.
-4. **Slices**: map the spec onto `/slice` commands, most valuable first. What doesn't fit in 3 slices becomes a stretch goal; say so rather than silently dropping it. A Claude-backed capability is its own slice (`/llm-feature`). Under each command, one **Model** line: the fields with their types, the rules and the error of each (see section 4). `/slice` then starts from it instead of framing again.
+4. **Slices**: map the spec onto `/slice` commands, most valuable first, **one per entity with every operation the spec gives it** (create, list, edit, delete, move…), as in section 5. A Claude-backed capability is its own slice (`/llm-feature`). What the demo scenario doesn't need becomes a stretch goal; say so rather than silently dropping it. Under each command, one **Model** line: the fields with their types, the rules and the error of each (see section 4). `/slice` then starts from it instead of framing again.
 5. **Write and commit**: copy the subject unchanged into `docs/subject.md`, then a short `docs/brief.md` with only these sections: *Questions and answers*, *Demo scenario*, *Slices*, *Out of scope* (the stretch goals and anything set aside). Commit: `docs: add brief for <subject>`.
 6. **Hand over**, as in section 7.
 
@@ -62,8 +62,8 @@ If the subject has categories (income or expense), extend the existing `category
 ## 5. Plan the slices
 
 - An ordered list of `/slice` commands, the most valuable first; the first slice is the core of the demo scenario. Under each command, its **Model** line from section 4 (fields and types, rules → errors), so `/slice` doesn't frame it again.
-- Each slice can be demonstrated on its own and fits in about 20 minutes.
-- Mark everything after the third slice as a stretch goal.
+- **One slice per entity, with all the operations the demo scenario needs** (create, list, edit, delete, move…): one pass through the layers, one set of final checks. Never split one entity's operations across slices to make them smaller: each extra slice repeats the framing, every layer's commit and the finish (about 4 minutes). Split only across entities, or when one entity alone would take more than about 30 minutes (many rules or screens); then cut along the demo scenario.
+- Each slice can be demonstrated on its own. Mark as a stretch goal what the demo scenario doesn't need.
 - When the subject ships a dataset, the first slice imports it and lists it (`/slice`, "Import a data file"); a Claude-backed step over many records follows `/llm-feature` § 3.
 - The `category` reference slice stays until the planned slices are built. If the subject does not need it, plan its removal as the last step: `/slice` § 7 is the checklist (about 5 minutes).
 

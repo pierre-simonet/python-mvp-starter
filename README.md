@@ -74,7 +74,7 @@ By hand, following `category`:
 With the agent:
 
 - `/kickoff <subject>`: scope a new subject into `docs/brief.md`.
-- `/slice <feature>`: all of the above, test first, one commit per layer (about 20 minutes).
+- `/slice <feature>`: all of the above for one entity and all of its operations, test first, one commit per layer (about 20 to 30 minutes).
 - `/llm-feature <capability>`: a feature backed by the Claude API, behind a port, from verified templates.
 - `/tdd <behavior>`: red, green, refactor for one behavior.
 - `/prompt-creation <important|middle|low> <what>`: queue follow-up work as `prompts/XX_level_name.md`; run it later with `@prompts/<file>`.
