@@ -79,6 +79,9 @@ line-length = 100
 target-version = "py314"
 extend-exclude = ["apps/web", "e2e", "node_modules"]
 
+[tool.ruff.format]
+line-ending = "lf"
+
 [tool.ruff.lint]
 select = [
   "A",     # builtins shadowing
