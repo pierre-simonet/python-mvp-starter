@@ -1,0 +1,58 @@
+# Every check on every push and pull request: the same `uv run poe check` the pre-push hook and
+# the Stop hook run, then the browser e2e. Without it, `git push --no-verify` skips everything.
+# Supply chain: pin each action to a full commit SHA (Dependabot keeps them current).
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app
+      DATABASE_URL_TEST: postgresql://app:app@127.0.0.1:5432/app_test
+      DATABASE_URL_E2E: postgresql://app:app@127.0.0.1:5432/app_e2e
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Test databases (Docker's init script runs locally only)
+        env:
+          PGPASSWORD: app
+        run: |
+          psql -h 127.0.0.1 -U app -d app -c "CREATE DATABASE app_test OWNER app"
+          psql -h 127.0.0.1 -U app -d app -c "CREATE DATABASE app_e2e OWNER app"
+      - run: uv sync --locked
+      - run: pnpm install --frozen-lockfile
+      - run: uv run poe check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: uv run poe e2e
