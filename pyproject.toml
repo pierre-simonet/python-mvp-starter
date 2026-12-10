@@ -169,7 +169,7 @@ branch = true
 omit = ["*/api/main.py", "*/migrations/*"]
 
 [tool.coverage.report]
-exclude_also = ["if TYPE_CHECKING:", "^\\s*\\.\\.\\.$", "assert_never\\("]
+exclude_also = ["if TYPE_CHECKING:", "^\\s*\\.\\.\\.$", "assert_never\\(", "raise NotImplementedError"]
 
 # ---------------------------------------------------------------------------------------------
 # Architecture (import-linter): `uv run poe arch`

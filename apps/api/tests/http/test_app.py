@@ -1,5 +1,6 @@
 import re
 
+from fastapi.testclient import TestClient
 from support.app_factory import build_test_app, client_for
 from support.memory_logger import memory_logger
 
@@ -123,3 +124,17 @@ def test_adds_the_security_headers() -> None:
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert "default-src 'none'" in response.headers["content-security-policy"]
+
+
+def test_runs_the_shutdown_hook_when_the_app_stops() -> None:
+    stopped: list[bool] = []
+
+    with TestClient(build_test_app(on_shutdown=lambda: stopped.append(True))):
+        assert stopped == []
+
+    assert stopped == [True]
+
+
+def test_stops_cleanly_without_a_shutdown_hook() -> None:
+    with TestClient(build_test_app()) as client:
+        assert client.get("/api/health").status_code == 200

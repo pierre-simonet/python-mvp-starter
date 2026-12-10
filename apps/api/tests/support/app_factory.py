@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -19,9 +19,11 @@ def build_test_app(
     database_up: bool = True,
     optional_checks: Mapping[str, HealthCheck] | None = None,
     logger: Log | None = None,
+    on_shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     """The full HTTP app wired to fakes. `logger`: a `memory_logger()` to assert on log lines."""
     repository = categories or InMemoryCategoryRepository()
+    shutdown = {"on_shutdown": on_shutdown} if on_shutdown is not None else {}
     return build_app(
         AppDependencies(
             logger=logger or silent_logger(),
@@ -31,6 +33,7 @@ def build_test_app(
                 categories=repository, clock=fixed_clock, ids=sequential_ids()
             ),
             list_categories=ListCategories(categories=repository),
+            **shutdown,
         )
     )
 
