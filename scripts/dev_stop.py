@@ -141,10 +141,13 @@ def plan_stops(listeners: Sequence[Listener]) -> StopPlan:
 def _run(command: list[str], ok_codes: Sequence[int] = ()) -> str:
     """An empty answer must never read as "the ports are free": any failure other than the
     `ok_codes` (lsof exits with 1 when nothing listens) raises."""
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    # Bytes, decoded leniently: netstat prints in the console code page (cp850 on a French
+    # Windows), and only the ASCII ports and PIDs matter.
+    result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode != 0 and result.returncode not in ok_codes:
-        raise RuntimeError(f"{command[0]} failed: {result.stderr.strip()}")
-    return result.stdout if result.returncode == 0 else ""
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"{command[0]} failed: {detail}")
+    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else ""
 
 
 def read_processes() -> list[ProcessInfo]:
@@ -177,7 +180,8 @@ def stop(pid: int) -> bool:
         result = subprocess.run(
             ["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False
         )
-        return result.returncode == 0
+        # A process already ended with its tree (Vite under the dev runner) is stopped too.
+        return result.returncode == 0 or not _running_on_windows(pid)
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -185,6 +189,13 @@ def stop(pid: int) -> bool:
     except PermissionError:
         return False
     return True
+
+
+def _running_on_windows(pid: int) -> bool:
+    listing = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, check=False
+    ).stdout.decode("utf-8", errors="replace")
+    return f'"{pid}"' in listing
 
 
 def remaining_listeners() -> tuple[Listener, ...]:

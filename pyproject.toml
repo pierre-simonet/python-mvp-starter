@@ -125,7 +125,7 @@ known-first-party = ["api"]
 builtins-ignorelist = ["id", "type"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "PLR2004", "ANN", "ARG001", "S105", "S106", "S603", "PLC0415", "FBT001", "FBT003"]
+"**/tests/**" = ["S101", "PLR2004", "ANN", "ARG001", "S105", "S106", "S603", "S607", "PLC0415", "FBT001", "FBT003"]
 "scripts/**" = ["T201", "S603", "S607", "PLR2004"]
 "**/evals/**" = ["T201"]
 ".claude/hooks/**" = ["S603", "S607", "PLR2004"]

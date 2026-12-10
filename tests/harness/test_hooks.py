@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from hooklib import SessionState, head, load_state, prune_states, read_payload, 
 from hookrunner import REPO, run_hook
 from post_edit import classify, ruff_commands
 from preflight import Check
-from session_start import full_context, short_context
+from session_start import full_context, remember_starting_point, short_context
 from stop_check import changed_since, decide, kinds_of, scopes_for
 
 
@@ -169,3 +170,32 @@ def test_every_hook_in_the_settings_exists() -> None:
 
     assert scripts
     assert all((REPO / script).exists() for script in scripts)
+
+
+class TestSessionStartingPoint:
+    def test_uncommitted_work_from_before_the_session_is_not_checked_at_stop(
+        self, project: Path
+    ) -> None:
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        (project / "old.py").write_text("x = 1\n", encoding="utf-8")
+
+        remember_starting_point(project, "s5")
+        result = run_hook("stop_check.py", json.dumps({"session_id": "s5"}), project)
+
+        assert (result.returncode, result.stdout) == (0, "")
+
+    def test_a_file_changed_during_the_session_is_checked(self, project: Path) -> None:
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        remember_starting_point(project, "s6")
+        (project / "new.py").write_text("x = 1\n", encoding="utf-8")
+
+        result = run_hook("stop_check.py", json.dumps({"session_id": "s6"}), project)
+
+        assert json.loads(result.stdout)["decision"] == "block"  # no .venv here: "run uv sync"
+
+    def test_a_resumed_session_keeps_its_pending_changes(self, project: Path) -> None:
+        save_state(project, "s7", SessionState(dirty=["py"]))
+
+        remember_starting_point(project, "s7")
+
+        assert load_state(project, "s7").dirty == ["py"]

@@ -130,7 +130,14 @@ def format_report(checks: Sequence[Check]) -> str:
 
 def _run(command: list[str], timeout: float = COMMAND_TIMEOUT) -> str:
     return subprocess.run(
-        command, cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=True
+        command,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=True,
     ).stdout.strip()
 
 

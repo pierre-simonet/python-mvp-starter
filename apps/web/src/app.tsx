@@ -16,7 +16,7 @@ export function App(): ReactNode {
     <div className="min-h-svh bg-background">
       <header className="border-b">
         <div className="mx-auto flex max-w-7xl items-center px-6 py-4">
-          <h1 className="font-semibold text-lg">TS MVP Starter</h1>
+          <h1 className="font-semibold text-lg">Python MVP Starter</h1>
         </div>
       </header>
       {/* 7xl: a list with a few columns of model output still fits without wrapping. */}

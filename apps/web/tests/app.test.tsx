@@ -8,7 +8,9 @@ describe("App", () => {
   it("shows the application name in the header", () => {
     renderWithApi(<App />, inMemoryApi());
 
-    expect(screen.getByRole("heading", { level: 1, name: "TS MVP Starter" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Python MVP Starter" }),
+    ).toBeInTheDocument();
   });
 
   it("shows one tab per module and opens the first one", () => {

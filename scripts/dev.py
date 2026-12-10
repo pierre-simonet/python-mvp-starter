@@ -7,6 +7,7 @@ If the dev servers outlive this script (a killed terminal), `uv run poe dev-stop
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -45,7 +46,8 @@ def api_command(port: str) -> list[str]:
 def web_command(root: Path = ROOT) -> list[str] | None:
     if not (root / "apps" / "web" / "package.json").exists():
         return None
-    return ["pnpm", "--filter", "web", "dev"]
+    # Resolved through PATH: on Windows pnpm is a .cmd shim that CreateProcess won't find by name.
+    return [shutil.which("pnpm") or "pnpm", "--filter", "web", "dev"]
 
 
 def readable(line: str) -> str:
@@ -117,7 +119,13 @@ def main() -> int:
         processes = {"api": _start(api_command(env.get("PORT", "3000")), env)}
         web = web_command()
         if web is not None:
-            processes["web"] = _start(web, env)
+            try:
+                processes["web"] = _start(web, env)
+            except OSError as error:
+                # Never leave the API running on its own: stop it before giving up.
+                _stop(processes["api"])
+                print(f"[dev] could not start the web app ({error}): is pnpm installed?")
+                return 1
         pumps = [
             threading.Thread(
                 target=_pump,

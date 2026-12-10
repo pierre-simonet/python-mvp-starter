@@ -3,7 +3,8 @@ green. Otherwise Claude keeps fixing (decision: block, with the failures), at mo
 row; then it hands back with a message saying the checks are still red.
 
 Fast by design:
-- nothing runs when no code changed (a question, a docs edit);
+- nothing runs when the session changed no code (a question, a docs edit): uncommitted work from
+  before the session is in the snapshot SessionStart took;
 - only the toolchains the changes need: Python (ruff, ty, import-linter, dead code, pytest with
   the coverage gate), contracts (OpenAPI → zod freshness), web (tsc, Biome, Vitest, knip);
 - they run in parallel (scripts/check.py).
@@ -42,6 +43,8 @@ def git_status_snapshot(root: Path) -> dict[str, float]:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=True,
         ).stdout

@@ -64,6 +64,8 @@ def _docker(args: list[str], root: Path) -> str:
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=COMMAND_TIMEOUT,
         check=True,
     ).stdout
