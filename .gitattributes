@@ -1,0 +1,4 @@
+# LF everywhere: ruff and Biome expect it, and diffs stay clean across Windows and Unix.
+* text=auto eol=lf
+*.png binary
+*.ico binary

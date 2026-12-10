@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.json
+htmlcov/
+.import_linter_cache/
+*.egg-info/
+build/
+dist/
+
+# Node (apps/web, e2e)
+node_modules/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+blob-report/
+.playwright-mcp/
+
+# Secrets: only the example is committed
+.env
+.env.*
+!.env.example
+
+# Logs (`uv run poe dev` writes logs/api.ndjson, read by `uv run poe llm-usage`)
+logs/
+
+# Claude Code: per-session hook state and personal overrides
+.claude/state/
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Editors: keep the shared launch and task configurations only
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/

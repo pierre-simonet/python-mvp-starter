@@ -1,0 +1,47 @@
+# PostgreSQL 18 + pgvector for development, integration tests and e2e.
+# Local credentials only: the port listens on 127.0.0.1 only.
+# No `name:` on purpose: the Compose project takes the folder name, so each project created from
+# this template gets its own containers and volume instead of sharing one database.
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U app -d app && psql -U app -d app_e2e -c 'select 1' >/dev/null",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  # Optional local embeddings for semantic search (CPU). Not started by `uv run poe db-up`:
+  # `uv run poe embeddings-up` starts it and downloads the model once.
+  ollama:
+    image: ollama/ollama:0.40.16
+    profiles: ["embeddings"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  db-data:
+  ollama-data:
