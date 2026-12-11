@@ -227,7 +227,7 @@ The index expression (`lower(label)`) must be exactly the query's, or PostgreSQL
 ## 6. Finish
 
 1. **Pre-review checklist**, on the slice's own files (each one costs a fix loop after the review):
-   - Each business rule's test fails on a plausible wrong implementation: apply the mutant (an off-by-one, `<` for `<=`, a dropped rounding), run the file, revert.
+   - Each business rule's test fails on a plausible wrong implementation: apply the mutant (an off-by-one, `<` for `<=`, a dropped rounding), run the file, revert. Run it with a fresh bytecode cache, `PYTHONPYCACHEPREFIX="$(mktemp -d)" uv run pytest <file> -q`: Python matches a cached `.pyc` on the source's size and whole-second mtime, so a same-length mutant written within a second of the last run runs the old code and looks like a survivor.
    - Each mutation invalidates every query key whose data it changes, other modules' included (`apps/web/src/api/query-keys.ts`).
    - Every wire list has a `max_length`; every text field a `max_length`.
    - Free-text fields refuse NUL (`\x00`): PostgreSQL rejects it with a 500 (`pattern=r"^[^\x00]*$"` or a validator).
