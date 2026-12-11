@@ -205,6 +205,7 @@ The index expression (`lower(label)`) must be exactly the query's, or PostgreSQL
 ## 5. Constraints
 
 - **Coverage**, file by file: 80% (statements, branches, functions) on `domain/`, `application/` and `http/schemas/`, 60% elsewhere; a file no test imports fails.
+- No unreachable fallback branch (a `default`, `else` or `?? value` that the types already rule out): the per-file branch-coverage gate counts it as an uncovered branch. Use an exhaustive switch or match ending in the never check, or a typed lookup table.
 - **Dead code**: no function, class or import nobody uses (vulture); no dependency nobody imports (deptry).
 - **One turn**: finish the slice before handing back. The Stop hook runs the checks the changes need, and a half-built slice blocks it.
 - **Keep `category`** until every planned slice is built: it is the pattern being copied. Then remove it with § 7 if the subject doesn't need it.
