@@ -139,7 +139,7 @@ Nothing fails if you forget the `MODULES` entry: check the tab in the browser.
 
 ### Import a data file
 
-Import a shipped dataset through a route, never by hand in psql, so the demo can replay it: `uv run poe dataset-post <file.json> /api/<modules>/import` (against `uv run poe dev`) prints the counts.
+Import a shipped dataset through a route, never by hand in psql, so the demo can replay it: `uv run poe dataset-post <file.json> /api/<modules>/import` (against `uv run poe dev`) prints the counts. From Git Bash, drop the leading slash (`api/<modules>/import`): it rewrites `/api/…` into a Windows path.
 
 - **Schema**: one `StrictRequest` per record, reusing the domain's closed sets, with the file's own field names (an `alias` per field if they are snake_case already); the request is `records: Annotated[tuple[Record, ...], Field(min_length=1, max_length=N)]`; the response `{inserted, skipped}`.
 - **Body limit**: add the route to `BodyLimits(by_path=...)` in `http/app.py`, sized in bytes for the file (1 MiB by default).

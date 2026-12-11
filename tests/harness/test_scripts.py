@@ -468,13 +468,23 @@ class TestLlmUsage:
 
 
 class TestDatasetPost:
-    @pytest.mark.parametrize("route", ["/api/tags/import", "/api/a/b-c"])
-    def test_accepts_an_api_route(self, route: str) -> None:
+    @pytest.mark.parametrize("route", ["/api/tags/import", "/api/a/b-c", "api/tags/import"])
+    def test_accepts_an_api_route_with_or_without_its_leading_slash(self, route: str) -> None:
         assert dataset_post.check_route(route) is None
+        assert dataset_post.route_path(route) == "/" + route.removeprefix("/")
 
-    @pytest.mark.parametrize("route", ["/api/../x", "/other", "/api/x?y=1", "http://h/api/x"])
+    @pytest.mark.parametrize(
+        "route", ["/api/../x", "/other", "/api/x?y=1", "http://h/api/x", "api/../x", "other"]
+    )
     def test_refuses_anything_else(self, route: str) -> None:
         assert dataset_post.check_route(route) is not None
+
+    def test_says_how_to_pass_a_route_git_bash_rewrote(self) -> None:
+        problem = dataset_post.check_route("C:/Program Files/Git/api/notes/import")
+
+        assert problem is not None
+        assert "without the leading slash" in problem
+        assert "MSYS_NO_PATHCONV=1" in problem
 
     def test_sends_plain_http_to_this_machine_only(self) -> None:
         assert dataset_post.check_api_url("http://127.0.0.1:3000") is None
