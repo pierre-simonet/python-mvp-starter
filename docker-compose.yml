@@ -1,11 +1,13 @@
-# PostgreSQL 18 + pgvector for development, integration tests and e2e.
+# PostgreSQL 18 for development, integration tests and e2e.
 # Local credentials only: the port listens on 127.0.0.1 only.
 # No `name:` on purpose: the Compose project takes the folder name, so each project created from
 # this template gets its own containers and volume instead of sharing one database.
 
 services:
   db:
-    image: pgvector/pgvector:pg18
+    # bookworm, like the image the first volumes were created with: another Debian release
+    # ships another glibc, whose collation changes would make text indexes need a REINDEX.
+    image: postgres:18-bookworm
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app

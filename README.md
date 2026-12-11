@@ -31,13 +31,13 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) 0.11+, Node 24.2+ with pnpm 10, 
 uv sync                      # Python dependencies (.venv)
 pnpm install                 # web app, e2e, git hooks
 uv run poe env-init          # creates .env from .env.example; fill in ANTHROPIC_API_KEY if needed
-uv run poe db-up             # PostgreSQL 18 + pgvector (app, app_test, app_e2e); starts Docker Desktop if needed
+uv run poe db-up             # PostgreSQL 18 (app, app_test, app_e2e); starts Docker Desktop if needed
 uv run poe db-migrate
 uv run poe preflight         # everything should be green
 uv run poe dev               # API http://127.0.0.1:3000, web http://127.0.0.1:5173 (Ctrl+C stops both)
 ```
 
-On a fresh machine, also: set Docker Desktop to start at sign-in, `docker pull pgvector/pgvector:pg18`, `pnpm exec playwright install chromium`.
+On a fresh machine, also: set Docker Desktop to start at sign-in, `docker pull postgres:18-bookworm`, `pnpm exec playwright install chromium`.
 
 `uv run poe` lists every command; `CLAUDE.md` has the table.
 

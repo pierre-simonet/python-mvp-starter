@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 20
     services:
       db:
-        image: pgvector/pgvector:pg18
+        image: postgres:18-bookworm
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app

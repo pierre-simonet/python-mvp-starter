@@ -5,7 +5,7 @@ Revises:
 Create Date: 2026-12-10 12:00:00
 
 Here rather than in the Docker init script, so the schema is reproducible on any PostgreSQL:
-`vector` (pgvector, semantic search) and `pg_trgm` (fuzzy search on names).
+`pg_trgm` (fuzzy search on names).
 """
 
 from collections.abc import Sequence
@@ -19,10 +19,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
 
 
 def downgrade() -> None:
     op.execute("DROP EXTENSION IF EXISTS pg_trgm")
-    op.execute("DROP EXTENSION IF EXISTS vector")

@@ -12,5 +12,5 @@ paths:
 - Types: `Text` + CHECK rather than a PostgreSQL enum; `DateTime(timezone=True)`; `Uuid` with `server_default=text("uuidv7()")`; money as `BigInteger` minor units + `CHAR(3)` currency, with `CHECK ((x_minor IS NULL) = (x_currency IS NULL))` when optional.
 - Name constraints through the metadata's naming convention (`name="kind"` → `category_kind_check`).
 - Index every foreign key column. A case-insensitive lookup gets its expression index.
-- Extensions already enabled: `vector` (pgvector), `pg_trgm`.
+- Extension already enabled: `pg_trgm`.
 - Then `uv run poe db-migrate`. The integration tests check that `tables.py` and the migrations agree (`alembic check`) and that every migration rolls back and reapplies.
