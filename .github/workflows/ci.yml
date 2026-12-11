@@ -37,7 +37,7 @@ jobs:
       DATABASE_URL_E2E: postgresql://app:app@127.0.0.1:5432/app_e2e
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - uses: pnpm/action-setup@v4
