@@ -1,4 +1,9 @@
-"""`uv run poe dev`: the API on 3000 (auto-reload) and the web app on 5173. Ctrl+C stops both.
+"""`uv run poe dev`: the API on 3000 and the web app on 5173. Ctrl+C stops both.
+
+The API restarts when a Python file under apps/api/src changes. This script restarts it, not
+uvicorn's `--reload`: on Windows, uvicorn stops its old worker with a console Ctrl+C that never
+reaches it here, so the reloader waited forever and the old code kept answering. An API that
+crashes at startup (a syntax error) leaves the web app running; the next save restarts it.
 
 The API logs JSON lines: they are shown here in a readable form, and appended as is to
 logs/api.ndjson (gitignored), which `uv run poe llm-usage` reads. Settings come from .env.
@@ -12,7 +17,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import IO, Final
 
@@ -20,7 +25,12 @@ from envfile import environment
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 LOG_FILE: Final = ROOT / "logs" / "api.ndjson"
+API_SOURCES: Final = ROOT / "apps" / "api" / "src"
+POLL_SECONDS: Final = 0.5
 _SKIPPED_FIELDS: Final = frozenset({"time", "level", "event"})
+
+type SourceState = Mapping[Path, tuple[int, int]]
+"""(modification time in ns, size) of each Python file the API is built from."""
 
 
 def api_command(port: str) -> list[str]:
@@ -30,9 +40,6 @@ def api_command(port: str) -> list[str]:
         "uvicorn",
         "api.main:create_app",
         "--factory",
-        "--reload",
-        "--reload-dir",
-        "apps/api/src",
         "--host",
         "127.0.0.1",
         "--port",
@@ -48,6 +55,25 @@ def web_command(root: Path = ROOT) -> list[str] | None:
         return None
     # Resolved through PATH: on Windows pnpm is a .cmd shim that CreateProcess won't find by name.
     return [shutil.which("pnpm") or "pnpm", "--filter", "web", "dev"]
+
+
+def source_state(folder: Path = API_SOURCES) -> SourceState:
+    state: dict[Path, tuple[int, int]] = {}
+    for path in folder.rglob("*.py"):
+        try:
+            stat = path.stat()
+        except FileNotFoundError:  # deleted between the listing and the stat
+            continue
+        # The size too: two writes in the same clock tick can leave the time unchanged.
+        state[path] = (stat.st_mtime_ns, stat.st_size)
+    return state
+
+
+def changed_files(before: SourceState, after: SourceState) -> list[Path]:
+    """Files added, removed or modified between two states, sorted."""
+    return sorted(
+        path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
+    )
 
 
 def readable(line: str) -> str:
@@ -76,9 +102,12 @@ def _pump(stream: IO[str], prefix: str, on_json: Callable[[str], None] | None) -
         print(f"{prefix} {line}", flush=True)
 
 
-def _start(command: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
+def _start(
+    command: list[str], env: dict[str, str], prefix: str, on_json: Callable[[str], None] | None
+) -> subprocess.Popen[str]:
+    """Starts a server and shows its output until it exits."""
     windows = sys.platform == "win32"
-    return subprocess.Popen(
+    process = subprocess.Popen(
         command,
         cwd=ROOT,
         env=env,
@@ -90,11 +119,13 @@ def _start(command: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0,
         start_new_session=not windows,
     )
+    threading.Thread(target=_pump, args=(process.stdout, prefix, on_json), daemon=True).start()
+    return process
 
 
-def _stop(process: subprocess.Popen[str]) -> None:
-    """The whole tree: uvicorn's reloader and its worker, pnpm and Vite."""
-    if process.poll() is not None:
+def _stop(process: subprocess.Popen[str] | None) -> None:
+    """The whole tree: the API (and the venv launcher in front of it), pnpm and Vite."""
+    if process is None or process.poll() is not None:
         return
     if sys.platform == "win32":
         subprocess.run(
@@ -105,10 +136,16 @@ def _stop(process: subprocess.Popen[str]) -> None:
     process.wait(timeout=10)
 
 
+def _names(paths: list[Path]) -> str:
+    return ", ".join(path.relative_to(ROOT).as_posix() for path in paths)
+
+
 def main() -> int:
     env = {**environment(), "PYTHONUNBUFFERED": "1", "FORCE_COLOR": "1"}
+    port = env.get("PORT", "3000")
     LOG_FILE.parent.mkdir(exist_ok=True)
     log_lock = threading.Lock()
+    pause = threading.Event()
     with LOG_FILE.open("a", encoding="utf-8") as log:
 
         def append(line: str) -> None:
@@ -116,36 +153,40 @@ def main() -> int:
                 log.write(line + "\n")
                 log.flush()
 
-        processes = {"api": _start(api_command(env.get("PORT", "3000")), env)}
-        web = web_command()
-        if web is not None:
+        state = source_state()
+        api = _start(api_command(port), env, "[api]", append)
+        web = None
+        command = web_command()
+        if command is not None:
             try:
-                processes["web"] = _start(web, env)
+                web = _start(command, env, "[web]", None)
             except OSError as error:
                 # Never leave the API running on its own: stop it before giving up.
-                _stop(processes["api"])
+                _stop(api)
                 print(f"[dev] could not start the web app ({error}): is pnpm installed?")
                 return 1
-        pumps = [
-            threading.Thread(
-                target=_pump,
-                args=(process.stdout, f"[{name}]", append if name == "api" else None),
-                daemon=True,
-            )
-            for name, process in processes.items()
-        ]
-        for pump in pumps:
-            pump.start()
-        print(f"[dev] API http://127.0.0.1:{env.get('PORT', '3000')}  web http://127.0.0.1:5173")
+        print(f"[dev] API http://127.0.0.1:{port}  web http://127.0.0.1:5173")
+        api_exit_shown = False
         try:
-            while all(process.poll() is None for process in processes.values()):
-                threading.Event().wait(0.5)
-            print("[dev] a server stopped: stopping the other one.", flush=True)
+            while web is None or web.poll() is None:
+                pause.wait(POLL_SECONDS)
+                changes = changed_files(state, source_state())
+                if changes:
+                    pause.wait(POLL_SECONDS)  # an edit and the formatter's rewrite: one restart
+                    state = source_state()
+                    print(f"[dev] {_names(changes)} changed: restarting the API", flush=True)
+                    _stop(api)
+                    api = _start(api_command(port), env, "[api]", append)
+                    api_exit_shown = False
+                elif api.poll() is not None and not api_exit_shown:
+                    print(f"[dev] the API exited ({api.returncode}): save a file to restart it.")
+                    api_exit_shown = True
+            print("[dev] the web app stopped: stopping the API.", flush=True)
         except KeyboardInterrupt:
             print("[dev] stopping…", flush=True)
         finally:
-            for process in processes.values():
-                _stop(process)
+            _stop(api)
+            _stop(web)
     return 0
 
 

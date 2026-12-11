@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -485,11 +486,32 @@ class TestDev:
         assert dev.readable(line) == "09:30:00 info    category created  category_id=x"
         assert dev.readable("INFO: uvicorn started") == "INFO: uvicorn started"
 
-    def test_serves_the_api_with_auto_reload_on_the_port_from_env(self) -> None:
+    def test_serves_the_api_on_the_port_from_env_and_reloads_it_itself(self) -> None:
         command = dev.api_command("3005")
 
-        assert "--reload" in command
+        # uvicorn's own reload hangs on Windows: dev.py restarts the API on a change.
+        assert "--reload" not in command
         assert command[command.index("--port") + 1] == "3005"
+
+    def test_sees_a_python_file_added_removed_or_changed(self, tmp_path: Path) -> None:
+        kept, edited, removed = tmp_path / "kept.py", tmp_path / "edited.py", tmp_path / "gone.py"
+        for path in (kept, edited, removed):
+            path.write_text("x = 1\n", encoding="utf-8")
+        (tmp_path / "notes.txt").write_text("not python", encoding="utf-8")
+        before = dev.source_state(tmp_path)
+
+        # Same second, same mtime on a coarse clock: the size still tells the edit apart.
+        edited.write_text("x = 22\n", encoding="utf-8")
+        os.utime(edited, ns=(before[edited][0], before[edited][0]))
+        removed.unlink()
+        added = tmp_path / "pkg" / "added.py"
+        added.parent.mkdir()
+        added.write_text("", encoding="utf-8")
+
+        assert dev.changed_files(before, dev.source_state(tmp_path)) == sorted(
+            [edited, removed, added]
+        )
+        assert dev.changed_files(before, before) == []
 
 
 class TestPnpm:
