@@ -1,6 +1,8 @@
+import importlib.util
 import json
 import logging
 import os
+import py_compile
 import sys
 from pathlib import Path
 
@@ -542,6 +544,17 @@ class TestDev:
             [edited, removed, added]
         )
         assert dev.changed_files(before, before) == []
+
+    def test_drops_the_cached_bytecode_of_the_changed_files(self, tmp_path: Path) -> None:
+        source = tmp_path / "rule.py"
+        source.write_text('ZONE = "urgent"\n', encoding="utf-8")
+        py_compile.compile(str(source), doraise=True)
+        cached = Path(importlib.util.cache_from_source(str(source)))
+        assert cached.exists()
+
+        dev.drop_bytecode([source, tmp_path / "removed.py"])
+
+        assert not cached.exists()
 
 
 class TestPnpm:

@@ -10,6 +10,7 @@ logs/api.ndjson (gitignored), which `uv run poe llm-usage` reads. Settings come 
 If the dev servers outlive this script (a killed terminal), `uv run poe dev-stop` frees the ports.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -17,7 +18,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import IO, Final
 
@@ -74,6 +75,13 @@ def changed_files(before: SourceState, after: SourceState) -> list[Path]:
     return sorted(
         path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
     )
+
+
+def drop_bytecode(paths: Iterable[Path]) -> None:
+    """Deletes the cached `.pyc` of each changed file. The restarted API would trust one whose
+    source kept its size and whole-second mtime: a quick same-length edit would run old code."""
+    for path in paths:
+        Path(importlib.util.cache_from_source(str(path))).unlink(missing_ok=True)
 
 
 def readable(line: str) -> str:
@@ -170,12 +178,13 @@ def main() -> int:
         try:
             while web is None or web.poll() is None:
                 pause.wait(POLL_SECONDS)
-                changes = changed_files(state, source_state())
-                if changes:
+                if changed_files(state, source_state()):
                     pause.wait(POLL_SECONDS)  # an edit and the formatter's rewrite: one restart
-                    state = source_state()
+                    current = source_state()
+                    changes, state = changed_files(state, current), current
                     print(f"[dev] {_names(changes)} changed: restarting the API", flush=True)
                     _stop(api)
+                    drop_bytecode(changes)
                     api = _start(api_command(port), env, "[api]", append)
                     api_exit_shown = False
                 elif api.poll() is not None and not api_exit_shown:
