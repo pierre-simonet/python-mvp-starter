@@ -2,7 +2,9 @@
 back what is still wrong, and records which kind of file changed for the Stop hook.
 
 - Python: `ruff check --fix` then `ruff format` on that file only.
-- Web (TS, JS, JSON, CSS): `biome check --write` on that file only.
+- Web (TS, JS, JSON, CSS): `biome format --write` on that file only, about 0.1 s. `biome check`
+  costs about 0.6 s a file here: its type-aware nursery rules make it scan the whole project.
+  The lint runs in the git pre-commit hook (lint-staged), the Stop hook and `uv run poe check`.
 
 Unused imports and variables are left alone here: the import often comes one edit before its use.
 The Stop hook, `uv run poe check` and the git pre-commit hook still refuse them.
@@ -80,12 +82,10 @@ def biome_command(root: Path, file: Path) -> list[str] | None:
     return [
         "node",
         str(package.parent / relative),
-        "check",
+        "format",
         "--write",
         "--colors=off",
         "--no-errors-on-unmatched",
-        "--skip=lint/correctness/noUnusedImports",
-        "--skip=lint/correctness/noUnusedVariables",
         str(file),
     ]
 
@@ -143,7 +143,7 @@ def main() -> int:
             return 0
         code, output = _run(command, root)
         if code != 0:
-            emit_block(f"Biome still reports errors in {relative}. Fix them now:\n{head(output)}")
+            emit_block(f"Biome could not format {relative}. Fix it now:\n{head(output)}")
     return 0
 
 

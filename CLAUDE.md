@@ -65,7 +65,7 @@ A Python API (FastAPI, SQLAlchemy Core, PostgreSQL) and a React web app for ship
 ## What the hooks do
 
 - **At session start**: the preflight (environment status); after a compaction, only what is not green plus the last commits. Fix whatever is red first.
-- **After each edit**: ruff (Python) or Biome (web) fixes and formats that file; remaining errors come back to you. Unused imports are left alone there, so an import can come one edit before its use.
+- **After each edit**: ruff fixes and formats a Python file, Biome formats a web file (its lint runs at commit and hand-back); remaining errors come back to you. Unused imports are left alone there, so an import can come one edit before its use.
 - **Before a shell command**: blocked with what to do instead: pip/poetry/conda/uvx/pipx, npm/yarn/npx/`pnpm dlx`, global installs, reading or writing `.env` (create it with `uv run poe env-init`), searches that walk the repo root without naming folders (use `git grep`), forced recursive deletes, `git push`, destroying the PostgreSQL volume, encoded PowerShell. Quoted text and heredocs written to a file are ignored; what a shell runs is checked.
 - **Before handing back**, if code changed: only the checks the changes need (Python, contracts, web), in parallel. While red, you keep fixing; after 3 retries, say clearly what is still red.
 - **Git** (husky): lint-staged on commit, commitlint on the message, `uv run poe check` on push.

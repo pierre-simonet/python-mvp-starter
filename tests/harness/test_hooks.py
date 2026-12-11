@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from hooklib import SessionState, head, load_state, prune_states, read_payload, save_state, tail
 from hookrunner import REPO, run_hook
-from post_edit import classify, ruff_commands
+from post_edit import biome_command, classify, ruff_commands
 from preflight import Check
 from session_start import full_context, remember_starting_point, short_context
 from stop_check import changed_since, decide, kinds_of, scopes_for
@@ -66,6 +66,18 @@ def test_formats_python_without_touching_unused_imports() -> None:
     assert check[:3] == ["ruff", "check", "--fix"]
     assert "F401,F841" in check
     assert format_ == ["ruff", "format", "x.py"]
+
+
+def test_formats_web_files_without_the_lint_scan(project: Path) -> None:
+    package = project / "node_modules" / "@biomejs" / "biome" / "package.json"
+    package.parent.mkdir(parents=True)
+    package.write_text(json.dumps({"bin": {"biome": "bin/biome"}}), encoding="utf-8")
+
+    command = biome_command(project, Path("x.ts"))
+
+    assert command is not None
+    assert command[2:4] == ["format", "--write"]
+    assert "check" not in command
 
 
 class TestStopCheck:
