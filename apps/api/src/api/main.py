@@ -30,7 +30,7 @@ def create_app() -> FastAPI:
         AppDependencies(
             logger=logger,
             check_database=lambda: is_database_up(engine),
-            # Claude-backed or embeddings features add their check here (/llm-feature, /slice).
+            # Claude-backed features add their check here (/llm-feature).
             optional_checks={},
             create_category=CreateCategory(
                 categories=categories, clock=system_clock, ids=uuid_generator

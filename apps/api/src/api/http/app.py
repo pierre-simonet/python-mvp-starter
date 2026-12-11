@@ -34,7 +34,7 @@ class AppDependencies:
     logger: Log
     check_database: HealthCheck
     optional_checks: Mapping[str, HealthCheck]
-    """Dependencies the app runs without (Claude, embeddings…): a failure only degrades."""
+    """Dependencies the app runs without (a Claude-backed feature…): a failure only degrades."""
     create_category: CreateCategory
     list_categories: ListCategories
     on_shutdown: Callable[[], None] = field(default=_nothing)

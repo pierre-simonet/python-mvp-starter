@@ -1,6 +1,5 @@
 """Starts Docker Desktop when its engine is down and waits until the engine really serves
-requests (right after starting, it answers HTTP 500 for a while). Shared by db-up and
-embeddings-up."""
+requests (right after starting, it answers HTTP 500 for a while). Used by db-up."""
 
 import subprocess
 import sys

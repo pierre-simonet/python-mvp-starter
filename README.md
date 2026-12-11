@@ -15,7 +15,6 @@ A Python API (FastAPI, SQLAlchemy Core, PostgreSQL) and a React web app for an M
 - [Observability](#observability)
 - [Claude Code with an API key](#claude-code-with-an-api-key)
 - [Stack and why](#stack-and-why)
-- [Local embeddings (optional)](#local-embeddings-optional)
 - [Troubleshooting](#troubleshooting)
 
 ## Using this template
@@ -86,7 +85,7 @@ The hooks in `.claude/hooks/` (declared in `.claude/settings.json`) run at fixed
 
 | When | Hook | What it does |
 | --- | --- | --- |
-| Session start | `session_start.py` | The preflight (Python, dependencies, `.env` keys, Docker, PostgreSQL, migrations of the three databases, schema drift, embeddings, ports) given to Claude before the first message. After a compaction or a resume: only what is not green, plus the branch and the last commits. Prunes week-old hook state. |
+| Session start | `session_start.py` | The preflight (Python, dependencies, `.env` keys, Docker, PostgreSQL, migrations of the three databases, schema drift, ports) given to Claude before the first message. After a compaction or a resume: only what is not green, plus the branch and the last commits. Prunes week-old hook state. |
 | Before each shell command | `pre_command.py` | Blocks the command and says what to do instead: pip/poetry/conda/`uv pip`/uvx/pipx, npm/yarn/npx/`pnpm dlx`, global installs, reading or writing `.env`, searches that walk the folder holding `.env`, `docker compose config --environment`, encoded PowerShell, forced recursive deletes, `git push`, destroying the PostgreSQL volume. Quoted text and heredocs written to a file are ignored; `bash -c`/`-lc` payloads, `$(…)` inside double quotes and heredocs fed to a shell are checked. |
 | After each edit | `post_edit.py` | ruff (`check --fix` + `format`) on a Python file, Biome on a web file; remaining errors go back to Claude. Records the kind of change (Python, contracts, web). |
 | Before handing back (Stop) | `stop_check.py` | Only if code changed (edits, or `git status` since the last green run): the checks those changes need, in parallel (`scripts/check.py`). While red, Claude keeps fixing; after 3 retries in a turn, it hands back saying the checks are still red. |
@@ -126,7 +125,7 @@ Where they run: before every push (husky), before Claude hands back after editin
 - Every response has an `x-request-id` (ours: an incoming one is never trusted), repeated as `requestId` in problem+json bodies and shown in the UI as "Reference". Search the logs for its `request_id` to get the whole request, worker threads included.
 - Business events: one `info` line each (`category created`), identifiers and closed values only. Tokens, cookies, keys and passwords are redacted; an exception keeps its type, first message line, SQLSTATE and frames (never the PostgreSQL DETAIL line that quotes the row).
 - Browser errors the API didn't already answer go to `POST /api/client-errors` and are logged as `client error`.
-- `GET /api/health` answers 503 only when the database is down; an optional dependency (Claude, embeddings) being down makes it `degraded`.
+- `GET /api/health` answers 503 only when the database is down; an optional dependency (a Claude-backed feature) being down makes it `degraded`.
 - Each Claude call logs a `claude call` line: model, outcome, duration, tokens, estimated cost. `uv run poe llm-usage` totals them per model.
 
 Not included: metrics, tracing, alerting, hosted error tracking, a rate limit on `/api/client-errors`.
@@ -158,14 +157,6 @@ Accept the key when Claude Code offers it (or turn on "Use custom API key" in `/
 
 Decisions in detail: [docs/adr](docs/adr).
 
-## Local embeddings (optional)
-
-Semantic search ("office lease" finds "Rent for premises"). Without it, search falls back to full text and trigrams.
-
-- `uv run poe embeddings-up` runs Ollama with `bge-m3` (1024 dimensions) on `127.0.0.1:11434` and downloads the model the first time (about 1.2 GB).
-- Set `EMBEDDINGS_URL=http://127.0.0.1:11434` in `.env`; `/slice` § 4 adds the vector column, the port and the adapter from verified templates.
-- `uv run poe embeddings-down` stops it; `uv run poe db-down` stops it too.
-
 ## Troubleshooting
 
 - Docker Desktop stopped, or `500 Internal Server Error` just after it starts: `uv run poe db-up` waits up to 3 minutes for the engine. If it gives up, open Docker Desktop and check its status.
@@ -173,4 +164,3 @@ Semantic search ("office lease" finds "Rent for premises"). Without it, search f
 - `app_test holds a migration this repo does not have`: another project's PostgreSQL answered on 5432 (see above).
 - Port 3000 or 5173 in use: a dev server is still running: `uv run poe dev-stop`.
 - `Stale: contracts/openapi.json`: an API schema or route changed: `uv run poe contracts-gen`.
-- `bge-m3 not downloaded`: `uv run poe embeddings-up`.

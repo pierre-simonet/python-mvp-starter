@@ -27,7 +27,6 @@ MIN_PYTHON: Final = (3, 14)
 COMMAND_TIMEOUT: Final = 5.0
 # `alembic check` connects and compares the whole schema; SessionStart allows 30 s in total.
 DRIFT_TIMEOUT: Final = 20.0
-EMBEDDINGS_MODEL: Final = "bge-m3"
 
 type Status = Literal["ok", "warn", "fail"]
 ICONS: Final[dict[Status, str]] = {"ok": "✔", "warn": "⚠", "fail": "✖"}
@@ -110,17 +109,6 @@ def drift_check(returncode: int | None, output: str) -> Check:
             "tables.py differs from the migrations: run `uv run poe db-new <name>`",
         )
     return Check("Schema", "warn", "could not compare: run `uv run poe db-check` for details")
-
-
-def embeddings_check(health: str, models: str) -> Check:
-    """Optional: off is fine, running without its model is not."""
-    if health != "healthy":
-        return Check("Embeddings", "ok", "off (optional: `uv run poe embeddings-up`)")
-    if EMBEDDINGS_MODEL in models:
-        return Check("Embeddings", "ok", f"{EMBEDDINGS_MODEL} ready on http://127.0.0.1:11434")
-    return Check(
-        "Embeddings", "warn", f"{EMBEDDINGS_MODEL} not downloaded: run `uv run poe embeddings-up`"
-    )
 
 
 def format_report(checks: Sequence[Check]) -> str:
@@ -241,30 +229,6 @@ def check_database() -> list[Check]:
     return [Check("PostgreSQL", "ok", "db container healthy"), *migrations, schema]
 
 
-def check_embeddings() -> Check:
-    try:
-        health = _run(
-            [
-                "docker",
-                "compose",
-                "--profile",
-                "embeddings",
-                "ps",
-                "--format",
-                "{{.Health}}",
-                "ollama",
-            ]
-        )
-        models = (
-            _run(["docker", "compose", "exec", "-T", "ollama", "ollama", "list"])
-            if health == "healthy"
-            else ""
-        )
-    except OSError, subprocess.SubprocessError:
-        return embeddings_check("", "")
-    return embeddings_check(health, models)
-
-
 def check_docker() -> list[Check]:
     try:
         version = _run(["docker", "info", "--format", "{{.ServerVersion}}"])
@@ -273,14 +237,11 @@ def check_docker() -> list[Check]:
     if not version:
         # A stuck Docker Desktop answers `docker info` with no version and exit code 0.
         return [Check("Docker", "fail", "engine unreachable: run `uv run poe db-up`")]
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        database = executor.submit(check_database)
-        embeddings = executor.submit(check_embeddings)
-        try:
-            database_checks = database.result()
-        except OSError, subprocess.SubprocessError:
-            database_checks = [stopped_database_check(None)]
-        return [Check("Docker", "ok", f"engine {version}"), *database_checks, embeddings.result()]
+    try:
+        database_checks = check_database()
+    except OSError, subprocess.SubprocessError:
+        database_checks = [stopped_database_check(None)]
+    return [Check("Docker", "ok", f"engine {version}"), *database_checks]
 
 
 def run_preflight(root: Path = ROOT) -> list[Check]:

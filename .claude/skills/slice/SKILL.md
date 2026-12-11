@@ -1,6 +1,6 @@
 ---
 name: slice
-description: Builds one complete vertical feature slice end to end (SQLAlchemy table and Alembic migration, domain, use cases, SQLAlchemy adapter, FastAPI route with Pydantic schemas, generated zod contracts, React page) by copying the reference slice (`category` in the starter), test first, one commit per layer, with PostgreSQL search when needed (full text, pg_trgm, pgvector with the local embeddings service). Use with /slice <feature>, or when asked to add a new entity, resource, screen or search. For one behavior inside an existing slice, use /tdd instead.
+description: Builds one complete vertical feature slice end to end (SQLAlchemy table and Alembic migration, domain, use cases, SQLAlchemy adapter, FastAPI route with Pydantic schemas, generated zod contracts, React page) by copying the reference slice (`category` in the starter), test first, one commit per layer, with PostgreSQL search when needed (full text, pg_trgm). Use with /slice <feature>, or when asked to add a new entity, resource, screen or search. For one behavior inside an existing slice, use /tdd instead.
 argument-hint: <feature, e.g. "transactions: record and list cash transactions">
 ---
 
@@ -169,7 +169,7 @@ All in PostgreSQL (the extensions are enabled):
 | --- | --- |
 | Records by the words in their text | Full text: a generated `tsvector` column + GIN index |
 | A search box on a name: partial input, typos | Trigrams (`pg_trgm`): `word_similarity` + GIN index |
-| By meaning (synonyms, another language) | Vectors (`pgvector`), **only with an embeddings source** |
+| By meaning (synonyms, another language) | Not covered: it needs an embeddings provider, and Claude has none. Offer full text |
 
 Expose it as `GET /api/<modules>?q=…` with `q: Annotated[str, Query(min_length=1, max_length=100)]` and a bounded `limit`.
 
@@ -201,20 +201,6 @@ select(t.c.id, t.c.label).where(literal(needle).op("<%")(func.lower(t.c.label)))
 ```
 
 The index expression (`lower(label)`) must be exactly the query's, or PostgreSQL scans the table.
-
-**Vectors, only with an embeddings source.** Claude has no embeddings endpoint. Local first (no key, data stays on the machine): `uv run poe embeddings-up` (Ollama + `bge-m3`, 1024 dimensions; `uv run poe preflight` shows `Embeddings … ready`). Then copy from `templates/embeddings/` next to this file:
-
-| Template | Destination |
-| --- | --- |
-| `embedder.py.txt` | `application/shared/embedder.py` (the port) |
-| `ollama_embedder.py.txt` | `infrastructure/embeddings/ollama_embedder.py` |
-| `test_ollama_embedder.py.txt` | `tests/infrastructure/test_ollama_embedder.py` |
-
-- Config: optional `EMBEDDINGS_URL` (http or https), `EMBEDDINGS_MODEL=bge-m3`, `EMBEDDINGS_DIMENSIONS=1024` in `config.py` (+ tests); in `main.py`: `OllamaEmbedder(...)` when set, else `UnavailableEmbedder()`, and `optional_checks={"embeddings": embedder.is_up}`. `EMBEDDINGS_URL=http://127.0.0.1:11434` goes in `.env` (written by the developer: the agent can't edit it) and commented in `.env.example`.
-- Column `embedding` as raw `vector(1024)` in the migration (`op.execute`), nullable, + `CREATE INDEX <table>_embedding_idx ON <table> USING hnsw (embedding vector_cosine_ops)`; in `tables.py` declare it with `sa.types.UserDefinedType` or leave it out of `tables.py` and query it with `text()`.
-- The use case computes the embedding when the record is written; if the embedder fails, it saves the record with `embedding` NULL (search falls back to full text).
-- Query: `text("... ORDER BY embedding <=> CAST(:target AS vector) LIMIT :limit")` with `target=json.dumps(vector)`.
-- e2e: mock what depends on embeddings with `page.route()`.
 
 ## 5. Constraints
 

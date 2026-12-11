@@ -126,11 +126,6 @@ class TestPreflight:
     def test_reports_schema_drift(self, code: int | None, output: str, status: str) -> None:
         assert preflight.drift_check(code, output).status == status
 
-    def test_embeddings_are_optional_but_need_their_model(self) -> None:
-        assert preflight.embeddings_check("", "").status == "ok"
-        assert preflight.embeddings_check("healthy", "NAME\nbge-m3:latest").status == "ok"
-        assert preflight.embeddings_check("healthy", "NAME\n").status == "warn"
-
     def test_aligns_the_report(self) -> None:
         report = preflight.format_report(
             [preflight.Check("Python", "ok", "3.14"), preflight.Check(".env", "fail", "missing")]

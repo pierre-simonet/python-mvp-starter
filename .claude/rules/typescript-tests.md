@@ -15,5 +15,5 @@ paths:
 - Responses and request bodies come from the generated contracts (`src/api/generated/contracts.ts`): a test that builds one parses it with the schema.
 - No network calls. Clock injected or `vi.useFakeTimers()`; randomness injected or seeded. Tests run with `TZ=America/New_York`.
 - An async test always awaits its promises, otherwise it passes wrongly.
-- e2e: each spec opens its own tab first; what depends on Claude or embeddings is mocked with `page.route()`; names are unique (`E2E ${Date.now()}`) since the database is not emptied.
+- e2e: each spec opens its own tab first; what depends on Claude is mocked with `page.route()`; names are unique (`E2E ${Date.now()}`) since the database is not emptied.
 - No `.only` and no `.skip`: Biome rejects them in `tests/` and `e2e/`, Playwright has `forbidOnly`. A test that cannot pass yet is not committed.

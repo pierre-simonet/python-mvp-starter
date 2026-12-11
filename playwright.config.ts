@@ -24,14 +24,13 @@ export default defineConfig({
     {
       command: "uv run --no-sync python -m api.main",
       url: "http://127.0.0.1:3100/api/health",
-      // The API reads only its environment (no .env): e2e runs never call Claude nor the
-      // embeddings service. Mock those routes with page.route().
+      // The API reads only its environment (no .env): e2e runs never call Claude. Mock those
+      // routes with page.route().
       env: {
         DATABASE_URL: E2E_DATABASE_URL,
         PORT: "3100",
         LOG_LEVEL: "warning",
         ANTHROPIC_API_KEY: "",
-        EMBEDDINGS_URL: "",
       },
       reuseExistingServer: false,
       timeout: 60_000,

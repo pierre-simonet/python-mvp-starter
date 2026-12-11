@@ -10,4 +10,4 @@ class HealthDto(WireModel):
     """`degraded` when any dependency is down; only a database outage turns it into a 503."""
     database: DependencyStatus
     optional: dict[str, DependencyStatus]
-    """Dependencies the app can run without (Claude, embeddings…), by name."""
+    """Dependencies the app can run without (a Claude-backed feature…), by name."""

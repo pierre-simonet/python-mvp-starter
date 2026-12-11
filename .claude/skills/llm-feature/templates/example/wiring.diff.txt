@@ -41,7 +41,7 @@ index 40c032e..ac759ae 100644
      CLIENT_ERROR_BODY_LIMIT,
      CLIENT_ERRORS_PATH,
 @@ -37,6 +39,7 @@ class AppDependencies:
-     """Dependencies the app runs without (Claude, embeddings…): a failure only degrades."""
+     """Dependencies the app runs without (a Claude-backed feature…): a failure only degrades."""
      create_category: CreateCategory
      list_categories: ListCategories
 +    suggest_category: SuggestCategory
@@ -91,7 +91,7 @@ index 719b098..798a517 100644
          AppDependencies(
              logger=logger,
              check_database=lambda: is_database_up(engine),
-             # Claude-backed or embeddings features add their check here (/llm-feature, /slice).
+             # Claude-backed features add their check here (/llm-feature).
 -            optional_checks={},
 +            optional_checks={"claude": lambda: config.anthropic is not None},
              create_category=CreateCategory(

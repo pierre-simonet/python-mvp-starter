@@ -33,14 +33,14 @@ def test_health_is_503_when_the_database_is_down() -> None:
 
 def test_health_stays_200_but_degraded_when_an_optional_dependency_is_down() -> None:
     client = client_for(
-        build_test_app(optional_checks={"claude": lambda: True, "embeddings": lambda: False})
+        build_test_app(optional_checks={"claude": lambda: True, "mailer": lambda: False})
     )
 
     response = client.get("/api/health")
 
     assert response.status_code == 200
     assert HealthDto.model_validate(response.json()) == HealthDto(
-        status="degraded", database="up", optional={"claude": "up", "embeddings": "down"}
+        status="degraded", database="up", optional={"claude": "up", "mailer": "down"}
     )
 
 
@@ -48,12 +48,12 @@ def test_health_counts_a_check_that_raises_as_down_without_failing() -> None:
     def failing_check() -> bool:
         raise ConnectionError("connection refused")
 
-    client = client_for(build_test_app(optional_checks={"embeddings": failing_check}))
+    client = client_for(build_test_app(optional_checks={"mailer": failing_check}))
 
     response = client.get("/api/health")
 
     assert response.status_code == 200
-    assert HealthDto.model_validate(response.json()).optional == {"embeddings": "down"}
+    assert HealthDto.model_validate(response.json()).optional == {"mailer": "down"}
 
 
 def test_answers_an_unknown_route_with_a_404_problem() -> None:
