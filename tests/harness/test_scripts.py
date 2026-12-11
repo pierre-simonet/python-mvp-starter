@@ -348,6 +348,26 @@ class TestContractsGen:
         with pytest.raises(contracts_gen.UnsupportedSchemaError, match=r"X\.y"):
             contracts_gen.generate_zod(document)
 
+    def test_refuses_two_schemas_exported_under_the_same_name(self) -> None:
+        zone = {"type": "string", "enum": ["a", "b"]}
+        document = {"components": {"schemas": {"Zone": zone, "ZoneDto": {"type": "object"}}}}
+
+        refused = "Zone and ZoneDto would both export ZoneSchema"
+        with pytest.raises(contracts_gen.UnsupportedSchemaError, match=refused):
+            contracts_gen.generate_zod(document)
+
+    def test_reports_a_refused_schema_without_a_traceback(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def refuse() -> dict[Path, str]:
+            raise contracts_gen.UnsupportedSchemaError("Zone and ZoneDto would both export X")
+
+        # generated_files builds the real API: replaced, nothing to inject instead.
+        monkeypatch.setattr(contracts_gen, "generated_files", refuse)
+
+        assert contracts_gen.main([]) == 1
+        assert "contracts-gen: Zone and ZoneDto" in capsys.readouterr().err
+
     def test_finds_the_stale_files(self, tmp_path: Path) -> None:
         fresh, stale, missing = tmp_path / "a", tmp_path / "b", tmp_path / "c"
         fresh.write_text("same", encoding="utf-8")

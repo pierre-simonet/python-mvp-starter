@@ -44,6 +44,7 @@ def names_for(schema_name: str) -> tuple[str, str]:
 
 def generate_zod(document: Mapping[str, Any]) -> str:
     schemas: Mapping[str, Any] = document.get("components", {}).get("schemas", {})
+    _refuse_colliding_names(schemas)
     blocks = [HEADER]
     for name in _dependency_order(schemas):
         constant, type_name = names_for(name)
@@ -54,6 +55,20 @@ def generate_zod(document: Mapping[str, Any]) -> str:
             f"export type {type_name} = z.infer<typeof {constant}>;\n"
         )
     return "\n".join(blocks)
+
+
+def _refuse_colliding_names(schemas: Mapping[str, Any]) -> None:
+    """`ZoneDto` and a type alias `Zone` would both export `ZoneSchema`: TypeScript only fails
+    later, in the web typecheck, so the generation stops here with both names."""
+    owners: dict[str, str] = {}
+    for name in sorted(schemas):
+        constant = names_for(name)[0]
+        if constant in owners:
+            raise UnsupportedSchemaError(
+                f"{owners[constant]} and {name} would both export {constant}: rename one of them "
+                "(a wire model in apps/api/src/api/http/schemas, or the type alias it uses)"
+            )
+        owners[constant] = name
 
 
 def _dependency_order(schemas: Mapping[str, Any]) -> list[str]:
@@ -187,7 +202,11 @@ def stale_files(expected: Mapping[Path, str]) -> list[Path]:
 
 
 def main(argv: Sequence[str]) -> int:
-    files = generated_files()
+    try:
+        files = generated_files()
+    except UnsupportedSchemaError as error:
+        print(f"contracts-gen: {error}", file=sys.stderr)
+        return 1
     if "--check" in argv:
         stale = stale_files(files)
         for path in stale:
