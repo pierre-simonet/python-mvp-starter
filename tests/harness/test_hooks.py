@@ -3,13 +3,25 @@ import subprocess
 import time
 from pathlib import Path
 
+import check as check_script
 import pytest
 from hooklib import SessionState, head, load_state, prune_states, read_payload, save_state, tail
-from hookrunner import REPO, run_hook
+from hookrunner import REPO, git, run_hook
 from post_edit import biome_command, classify, ruff_commands
 from preflight import Check
 from session_start import full_context, remember_starting_point, short_context
-from stop_check import changed_since, decide, kinds_of, scopes_for
+from stop_check import (
+    changed_since,
+    decide,
+    git_head,
+    git_status_snapshot,
+    green_marker_matches,
+    green_marker_path,
+    kinds_of,
+    load_green_marker,
+    record_green,
+    scopes_for,
+)
 
 
 class TestHooklib:
@@ -101,6 +113,97 @@ class TestStopCheck:
 
     def test_a_new_turn_is_checked_whatever_the_count(self) -> None:
         assert decide(SessionState(blocks=3), stop_hook_active=False, kinds={"py"}) == "check"
+
+    def test_skips_when_the_last_full_check_was_green_on_this_tree(self) -> None:
+        state = SessionState(dirty=["py"], blocks=1)
+
+        assert decide(state, stop_hook_active=True, kinds={"py"}, tree_green=True) == "green"
+
+
+class TestGreenMarker:
+    def test_matches_the_tree_the_last_full_check_saw(self) -> None:
+        marker = {"head": "abc", "snapshot": {"a.py": 1.0}}
+
+        assert green_marker_matches(marker, head="abc", snapshot={"a.py": 1.0})
+
+    @pytest.mark.parametrize(
+        ("marker", "head", "snapshot"),
+        [
+            pytest.param(
+                {"head": "abc", "snapshot": {"a.py": 1.0}}, "abc", {"a.py": 2.0}, id="edit"
+            ),
+            pytest.param({"head": "abc", "snapshot": {}}, "abc", {"new.py": 1.0}, id="new file"),
+            pytest.param({"head": "abc", "snapshot": {}}, "def", {}, id="new commit"),
+            pytest.param({"head": "abc", "snapshot": {}}, None, {}, id="no head"),
+            pytest.param(None, "abc", {}, id="no marker"),
+            pytest.param(["abc"], "abc", {}, id="malformed marker"),
+        ],
+    )
+    def test_does_not_match_another_tree(
+        self, marker: object, head: str | None, snapshot: dict[str, float]
+    ) -> None:
+        assert not green_marker_matches(marker, head=head, snapshot=snapshot)
+
+
+def _passed(item: check_script.Check) -> check_script.Outcome:
+    return check_script.Outcome(item, passed=True, output="", seconds=0.0)
+
+
+def _failed(item: check_script.Check) -> check_script.Outcome:
+    return check_script.Outcome(item, passed=False, output="red", seconds=0.0)
+
+
+class TestFullCheckMarker:
+    def test_a_full_green_run_records_the_tree_it_checked(self, repo: Path) -> None:
+        code = check_script.main([], runner=_passed, root=repo)
+
+        assert code == 0
+        assert load_green_marker(repo) == {"head": git_head(repo), "snapshot": {}}
+
+    @pytest.mark.parametrize(
+        "argv", [["--scope", "py"], ["--scope", "contracts,py,web"], ["--only", "ruff"]]
+    )
+    def test_a_scoped_run_records_nothing(self, repo: Path, argv: list[str]) -> None:
+        check_script.main(argv, runner=_passed, root=repo)
+
+        assert not green_marker_path(repo).exists()
+
+    def test_a_full_red_run_forgets_the_last_green_tree(self, repo: Path) -> None:
+        check_script.main([], runner=_passed, root=repo)
+
+        code = check_script.main([], runner=_failed, root=repo)
+
+        assert code == 1
+        assert not green_marker_path(repo).exists()
+
+
+class TestStopAfterAGreenFullCheck:
+    def test_skips_and_clears_the_session_state(self, repo: Path) -> None:
+        save_state(repo, "g1", SessionState(dirty=["py", "web"], blocks=2))
+        record_green(repo, head=git_head(repo), snapshot=git_status_snapshot(repo))
+
+        result = run_hook("stop_check.py", json.dumps({"session_id": "g1"}), repo)
+
+        assert (result.returncode, result.stdout) == (0, "")
+        assert (load_state(repo, "g1").dirty, load_state(repo, "g1").blocks) == ([], 0)
+
+    def test_checks_again_after_a_file_change(self, repo: Path) -> None:
+        save_state(repo, "g2", SessionState(dirty=["py"]))
+        record_green(repo, head=git_head(repo), snapshot=git_status_snapshot(repo))
+        (repo / "new.py").write_text("x = 1\n", encoding="utf-8")
+
+        result = run_hook("stop_check.py", json.dumps({"session_id": "g2"}), repo)
+
+        assert json.loads(result.stdout)["decision"] == "block"  # no .venv here: "run uv sync"
+
+    def test_checks_again_after_a_new_commit(self, repo: Path) -> None:
+        save_state(repo, "g3", SessionState(dirty=["py"]))
+        record_green(repo, head=git_head(repo), snapshot=git_status_snapshot(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "next")
+
+        result = run_hook("stop_check.py", json.dumps({"session_id": "g3"}), repo)
+
+        assert json.loads(result.stdout)["decision"] == "block"
 
 
 class TestSessionStart:

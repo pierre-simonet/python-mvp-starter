@@ -2,6 +2,9 @@
 
 The Stop hook (.claude/hooks/stop_check.py) runs the same checks, limited to the kinds of files
 the session changed, so a docs-only turn costs nothing and a Python-only turn skips the web.
+A full run (no --scope, no --only) that is green leaves .claude/state/last-green.json, the HEAD
+and `git status` it checked: the Stop hook skips while the tree is still that one. A full run
+that is red deletes it. The Stop hook always passes --scope, so its own runs never write it.
 
     uv run poe check                    # everything
     uv run python scripts/check.py --scope py
@@ -19,6 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude" / "hooks"))
+
+from stop_check import forget_green, git_head, git_status_snapshot, record_green
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 
@@ -149,19 +156,29 @@ def _quiet_env() -> dict[str, str]:
     return {**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0", "CI": "1", "PYTHONUTF8": "1"}
 
 
-def main(argv: Sequence[str]) -> int:
+def main(
+    argv: Sequence[str], *, runner: Callable[[Check], Outcome] = run_check, root: Path = ROOT
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--scope", default=",".join(SCOPES), help="py,contracts,web")
+    parser.add_argument("--scope", default=None, help="py,contracts,web (default: all)")
     parser.add_argument("--only", default="", help="check names, comma-separated")
     args = parser.parse_args(argv)
-    scopes = [scope for scope in SCOPES if scope in args.scope.split(",")]
+    wanted = SCOPES if args.scope is None else tuple(args.scope.split(","))
+    scopes = [scope for scope in SCOPES if scope in wanted]
     only = [name.strip() for name in args.only.split(",") if name.strip()]
-    checks = select(all_checks(with_web=web_ready()), scopes, only)
-    outcomes = run_all(checks)
+    # Decided from the flags, not from the scopes: the Stop hook passes all three at times.
+    full = args.scope is None and not only
+    head, snapshot = (git_head(root), git_status_snapshot(root)) if full else (None, {})
+    checks = select(all_checks(with_web=web_ready(root)), scopes, only)
+    outcomes = run_all(checks, runner)
     for outcome in outcomes:
         mark = "ok  " if outcome.passed else "FAIL"
         print(f"{mark} {outcome.check.name:<14} {outcome.seconds:5.1f} s", flush=True)
     report = failure_report(outcomes)
+    if full and report:
+        forget_green(root)
+    elif full:
+        record_green(root, head=head, snapshot=snapshot)
     if report:
         print("\n" + report)
         return 1

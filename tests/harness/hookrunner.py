@@ -21,3 +21,13 @@ def run_hook(name: str, payload: str, cwd: Path) -> subprocess.CompletedProcess[
         timeout=60,
         check=False,
     )
+
+
+def git(project: Path, *args: str) -> None:
+    """Git in a test project, with an identity of its own (CI has none)."""
+    subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+        cwd=project,
+        capture_output=True,
+        check=True,
+    )
